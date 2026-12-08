@@ -26,6 +26,9 @@ PRESETS = {
     # Fast epochs for local end-to-end testing.
     "devnet": dict(epochLength=120, submissionGrace=30, tableSize=1 << 26, initialEpochReward=50 * 10**18,
                    halvingInterval=1000, minDifficultyFloor=1 << 20, targetSubmissions=8, startDelay=0),
+    # Local multi-worker tests: 512 MiB table so several device workers fit on one GPU.
+    "devnet-small": dict(epochLength=120, submissionGrace=30, tableSize=1 << 24, initialEpochReward=50 * 10**18,
+                         halvingInterval=1000, minDifficultyFloor=1 << 20, targetSubmissions=8, startDelay=0),
     # CPU-minable parameters for automated integration tests (difficulty 1 accepts any nonce).
     "ci": dict(epochLength=60, submissionGrace=20, tableSize=1 << 26, initialEpochReward=50 * 10**18,
                halvingInterval=1000, minDifficultyFloor=1, targetSubmissions=1_000_000, startDelay=0),

@@ -51,6 +51,7 @@ class SearchResult:
     nonces: list[int]
     hashes: int
     seconds: float
+    overflow: int = 0  # valid solutions found but not recorded because more than max_out appeared in one launch
 
 
 class GpuEngine:
@@ -186,7 +187,7 @@ class GpuEngine:
             raw = np.empty(n, dtype=np.uint64)
             cl.enqueue_copy(self.queue, raw, self._nonces)
             nonces = sorted(int(x) for x in raw)
-        return SearchResult(nonces, count, time.perf_counter() - t0)
+        return SearchResult(nonces, count, time.perf_counter() - t0, max(0, int(found[0]) - self.max_out))
 
     def autotune(self, header: bytes = bytes(32)) -> int:
         """Grows the batch until one launch takes about TARGET_LAUNCH_SECONDS. Returns hashes/s."""

@@ -7,6 +7,7 @@
 //
 // Version 1 was a direct port of the OpenCL kernel. Optimizations since then (each re-verified bit for bit):
 //   O1: BLAKE2b rounds with literal message indices (removes local-memory spills).
+//   O2 (__launch_bounds__(256,4), 64 registers + 8-byte spill) was measured slower (35.15 vs 39.38 MH/s) and reverted.
 
 typedef unsigned long long u64;
 typedef unsigned int u32;

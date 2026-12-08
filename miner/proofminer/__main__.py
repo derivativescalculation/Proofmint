@@ -227,6 +227,103 @@ class JobWatcher(threading.Thread):
             time.sleep(max(0.0, self.INTERVAL_S - (time.time() - t0)))
 
 
+def resolve_devices(args) -> list:
+    """--devices: "0", "0,1", "all", or explicit "cuda:0,opencl:0". Plain indices use --backend."""
+    spec = args.devices if args.devices else str(args.device)
+    if spec == "all":
+        b = "cuda" if args.backend in ("cuda", "auto") and backends.list_devices("cuda") else "opencl"
+        return backends.list_devices(b)
+    out = []
+    for part in spec.split(","):
+        if ":" in part:
+            b, i = part.split(":", 1)
+            devs = backends.list_devices(b)
+            if int(i) >= len(devs):
+                sys.exit(f"device {part} not found")
+            out.append(devs[int(i)])
+        else:
+            out.append(backends.resolve(args.backend, int(part), log=log))
+    return out
+
+
+class DeviceWorker(threading.Thread):
+    """Mines on one device with its own engine/context and its own nonce range (worker id in bits 59-62)."""
+
+    def __init__(self, wid: int, dev, args, chain, watcher, sub, beneficiaries, stop: threading.Event):
+        super().__init__(daemon=True, name=f"gpu{wid}")
+        self.wid, self.dev, self.args, self.chain, self.watcher, self.sub = wid, dev, args, chain, watcher, sub
+        self.beneficiaries, self.stop = beneficiaries, stop
+        self.tel = Telemetry(dev.name, dev.index)
+        self.hashrate, self.found, self.hashes, self.overflow = 0.0, 0, 0, 0
+        self.reading, self.error, self.engine_name, self.epoch, self.difficulty = None, None, "-", None, 0
+
+    def tag(self) -> str:
+        return f"[{self.wid}:{self.dev.backend}:{self.dev.index}]"
+
+    def run(self) -> None:
+        args, chain = self.args, self.chain
+        engine = None
+        try:
+            engine = open_engine(args, self.dev, chain.table_size)
+            self.engine_name = type(engine).__name__
+            nonce = (self.wid << 59) | secrets.randbits(58)
+            jobs, last_rotate, who = {}, 0.0, 0
+            while not self.stop.is_set():
+                fresh = self.watcher.latest()
+                if fresh is None:
+                    if self.epoch is None:
+                        time.sleep(1)
+                        continue
+                else:
+                    new_epoch = next(iter(fresh.values())).epoch
+                    if new_epoch != self.epoch:
+                        jobs, self.epoch = fresh, new_epoch
+                        secs = engine.build_table(self.epoch, log=log)
+                        log(f"{self.tag()} epoch {self.epoch}: table built in {secs:.2f}s")
+                        selftest.check_engine(engine, self.epoch, samples=8, log=lambda m: None)
+                        if not self.hashrate:
+                            self.hashrate = engine.autotune()
+                    else:
+                        jobs = fresh
+                now = time.time()
+                if len(self.beneficiaries) > 1 and now - last_rotate > args.rotate_seconds:
+                    last_rotate, who = now, (who + 1) % len(self.beneficiaries)
+                beneficiary = self.beneficiaries[who]
+                job = jobs[beneficiary]
+                difficulty = max(job.min_difficulty, int(self.hashrate * chain.epoch_length / args.submissions_per_epoch), 1)
+                self.difficulty = difficulty = min(difficulty, MAX_DIFFICULTY)
+
+                self.reading = reading = self.tel.read()
+                if args.max_temp and reading.temperature_c is not None and reading.temperature_c >= args.max_temp:
+                    log(f"{self.tag()} GPU at {reading.temperature_c}C >= limit {args.max_temp}C; pausing")
+                    while (rd := self.tel.read()).temperature_c is not None and rd.temperature_c > args.max_temp - 5:
+                        time.sleep(2)
+
+                r = engine.search(job.header, target(difficulty), nonce)
+                nonce += r.hashes
+                self.hashes += r.hashes
+                self.hashrate = 0.8 * self.hashrate + 0.2 * (r.hashes / r.seconds) if self.hashrate else r.hashes / r.seconds
+                if r.overflow:
+                    self.overflow += r.overflow
+                    log(f"{self.tag()} WARNING: {r.overflow} valid solutions exceeded the result buffer and were not "
+                        f"submitted; difficulty {difficulty:,} is too low for batch {engine.batch:,}")
+                for n in r.nonces:
+                    ok, _ = check(job.header, n, job.epoch, chain.table_size, difficulty)  # independent CPU re-check
+                    if ok:
+                        self.found += 1
+                        self.sub.q.put((job, beneficiary, args.tip_bps, n, difficulty))
+                    else:
+                        log(f"{self.tag()} GPU result {n:#x} failed the CPU re-check; discarded")
+                if args.duty < 1.0:
+                    time.sleep(r.seconds * (1 - args.duty) / args.duty)
+        except Exception as exc:
+            self.error = exc
+            log(f"{self.tag()} worker stopped: {exc}")
+        finally:
+            if engine is not None:
+                engine.destroy()
+
+
 def cmd_mine(args) -> None:
     from .chain import Chain
 
@@ -236,10 +333,11 @@ def cmd_mine(args) -> None:
     chain = Chain(args.rpc, args.contract, key, args.block_tag)
     del key
     beneficiaries = [Web3.to_checksum_address(b) for b in args.beneficiary.split(",")]
-    dev = pick_device(args)
-    tel = Telemetry(dev.name, args.device)
+    devices = resolve_devices(args)
     plog = ProofLog(args.proof_log)
-    log(f"ProofMint miner | {dev.name} | chain {chain.chain_id} | contract {chain.address} | job tag '{chain.block_tag}'")
+    names = ", ".join(f"{d.backend}:{d.index} {d.name}" for d in devices)
+    log(f"ProofMint miner | {len(devices)} device(s): {names} | chain {chain.chain_id} | contract {chain.address} | "
+        f"job tag '{chain.block_tag}'")
     log(f"beneficiaries {', '.join(beneficiaries)} | submitter {chain.account.address} | N={chain.table_size:,} | "
         f"epoch {chain.epoch_length}s + grace {chain.grace}s")
 
@@ -248,77 +346,41 @@ def cmd_mine(args) -> None:
         log(f"mining starts at {time.strftime('%H:%M:%S', time.localtime(chain.genesis))} (in {wait}s); waiting")
         time.sleep(min(max(wait, 1), 15))
 
-    require_memory(args, dev, chain.table_size)
-    engine = open_engine(args, dev, chain.table_size)
+    # Memory pre-flight for all tables together (several workers may share one physical GPU).
+    require_memory(args, devices[0], chain.table_size * len(devices))
     sub = Submitter(chain, plog)
     sub.start()
-    nonce = secrets.randbits(63)  # random start so several rigs on one beneficiary never overlap
     watcher = JobWatcher(chain, beneficiaries, args.tip_bps, plog)
     watcher.start()
-    jobs: dict = {}
-    epoch, hashrate, found = None, 0.0, 0
-    last_status = last_rotate = 0.0
-    who = 0
-    t_start = time.time()
-
+    stop = threading.Event()
+    workers = [DeviceWorker(i, d, args, chain, watcher, sub, beneficiaries, stop) for i, d in enumerate(devices)]
+    for w in workers:
+        w.start()
+        time.sleep(2)  # stagger context creation and table builds
+    t_start = last_status = time.time()
     while args.duration <= 0 or time.time() - t_start < args.duration:
-        now = time.time()
-        fresh = watcher.latest()  # never blocks on the network
-        if fresh is None:
-            if epoch is None:
-                time.sleep(1)  # waiting for the first job to reach the job block
-                continue
-        else:
-            new_epoch = next(iter(fresh.values())).epoch
-            if new_epoch != epoch:
-                jobs, epoch = fresh, new_epoch
-                j = jobs[beneficiaries[0]]
-                log(f"epoch {epoch}: challenge {j.challenge.hex()[:16]}... min difficulty {j.min_difficulty:,}")
-                log(f"  building table: {engine.build_table(epoch, log=log):.2f}s")
-                selftest.check_engine(engine, epoch, samples=8, log=lambda m: None)
-                if not hashrate:
-                    hashrate = engine.autotune()
-            else:
-                jobs = fresh
-
-        if len(beneficiaries) > 1 and now - last_rotate > args.rotate_seconds:
-            last_rotate, who = now, (who + 1) % len(beneficiaries)
-        beneficiary = beneficiaries[who]
-        job = jobs[beneficiary]
-        difficulty = max(job.min_difficulty, int(hashrate * chain.epoch_length / args.submissions_per_epoch), 1)
-        difficulty = min(difficulty, MAX_DIFFICULTY)
-
-        reading = tel.read()
-        if args.max_temp and reading.temperature_c is not None and reading.temperature_c >= args.max_temp:
-            log(f"GPU at {reading.temperature_c}C >= limit {args.max_temp}C; pausing")
-            while (r := tel.read()).temperature_c is not None and r.temperature_c > args.max_temp - 5:
-                time.sleep(2)
-
-        r = engine.search(job.header, target(difficulty), nonce)
-        nonce += r.hashes
-        hashrate = 0.8 * hashrate + 0.2 * (r.hashes / r.seconds) if hashrate else r.hashes / r.seconds
-        for n in r.nonces:
-            ok, _ = check(job.header, n, job.epoch, chain.table_size, difficulty)  # independent CPU re-check
-            if ok:
-                found += 1
-                sub.q.put((job, beneficiary, args.tip_bps, n, difficulty))
-            else:
-                log(f"  GPU result {n:#x} failed the CPU re-check; discarded")
-        if args.duty < 1.0:
-            time.sleep(r.seconds * (1 - args.duty) / args.duty)
-
-        if now - last_status > args.status_every:
-            last_status = now
-            log(f"{hashrate / 1e6:6.2f} MH/s | epoch {job.epoch} d={difficulty:,} | found {found} accepted {sub.accepted} "
-                f"rejected {sub.rejected} stale {sub.stale} | {reading.short()}")
-
+        time.sleep(1)
+        if all(not w.is_alive() for w in workers):
+            log("all device workers stopped")
+            break
+        if time.time() - last_status > args.status_every:
+            last_status = time.time()
+            total = sum(w.hashrate for w in workers if w.is_alive())
+            per = " ".join(f"{w.tag()}{w.engine_name[:4]} {w.hashrate / 1e6:.2f}" for w in workers)
+            rd = workers[0].reading.short() if workers[0].reading else ""
+            log(f"{total / 1e6:6.2f} MH/s total ({per}) | found {sum(w.found for w in workers)} accepted {sub.accepted} "
+                f"rejected {sub.rejected} stale {sub.stale} | {rd}")
+    stop.set()
+    for w in workers:
+        w.join(timeout=60)
     log("duration reached; waiting for queued submissions")
     while not sub.q.empty() or sub.busy:
         time.sleep(1)
+    for w in workers:
+        log(f"{w.tag()} {w.engine_name}: {w.hashes:,} hashes, found {w.found}, overflow {w.overflow}, error {w.error!r}")
     if sub.gas:
-        log(f"session: found {found}, accepted {sub.accepted}, rejected {sub.rejected}, stale {sub.stale}; "
-            f"submit gas min {min(sub.gas):,} / avg {sum(sub.gas) // len(sub.gas):,} / max {max(sub.gas):,}")
-    engine.destroy()
+        log(f"session: found {sum(w.found for w in workers)}, accepted {sub.accepted}, rejected {sub.rejected}, "
+            f"stale {sub.stale}; submit gas min {min(sub.gas):,} / avg {sum(sub.gas) // len(sub.gas):,} / max {max(sub.gas):,}")
 
 
 def cmd_claim(args) -> None:
@@ -385,6 +447,7 @@ def main() -> None:
             c.add_argument("--block-tag", default="auto", help="'auto' = finalized on BSC (56/97), latest elsewhere")
             c.add_argument("--rotate-seconds", type=float, default=30, help="switch beneficiary this often (multi-address)")
             c.add_argument("--duration", type=float, default=0, help="stop after this many seconds (0 = run forever)")
+            c.add_argument("--devices", help="devices to mine on: 0 | 0,1 | all | cuda:0,opencl:0 (default: --device)")
             c.add_argument("--status-every", type=float, default=10)
 
     args = p.parse_args()

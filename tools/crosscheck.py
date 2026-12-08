@@ -92,6 +92,7 @@ def main() -> int:
     ap.add_argument("--gpu-nonces", type=int, default=1_000_000)
     ap.add_argument("--ref-nonces", type=int, default=2_000)
     ap.add_argument("--cases", type=int, default=24)
+    ap.add_argument("--search-nonces", type=int, default=1 << 24)
     ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args()
     seed = args.seed if args.seed is not None else secrets.randbits(32)
@@ -100,8 +101,7 @@ def main() -> int:
 
     # 1. bulk GPU agreement on the production table size
     n, height = 1 << 26, rng.randrange(1 << 31)
-    header, base = rng.randbytes(32), rng.getrandbits(64) - args.gpu_nonces
-    base = max(base, 0)
+    header, base = rng.randbytes(32), rng.getrandbits(63)
     elems = [rng.randrange(n) for _ in range(100_000)] + [0, n - 1]
     print(f"1. bulk: N=2^26, height {height}, {args.gpu_nonces:,} nonces from {base:#x}")
     t = time.time(); cuda_h, cuda_t = gpu_hits("cuda", n, height, header, base, args.gpu_nonces, elems); tc = time.time() - t
@@ -114,6 +114,28 @@ def main() -> int:
     el_sub = rng.sample(range(len(elems)), min(1000, len(elems)))
     el_ok = sum(ref.element(elems[i], height) == cuda_t[i] for i in el_sub)
     report("CUDA vs Python reference table elements", el_ok == len(el_sub), f"{el_ok:,}/{len(el_sub):,} identical")
+
+    # 1b. the mining kernel itself: search() must find exactly the same nonces on both backends,
+    #     and every found nonce must verify against the Python reference
+    span, target = args.search_nonces, ((1 << 256) - 1) // 4096
+    found = {}
+    for b in ("cuda", "opencl"):
+        dev = backends.list_devices(b)[0]
+        with backends.open_engine(dev, n) as eng:
+            eng.build_table(height)
+            hits_, overflow = [], 0
+            step = 1 << 18  # ~64 expected solutions per launch, far below max_out (1024)
+            for off in range(0, span, step):
+                r = eng.search(header, target, base + off, min(step, span - off))
+                hits_ += r.nonces
+                overflow += r.overflow
+            found[b] = sorted(hits_)
+            report(f"search(): {b} result buffer never overflowed", overflow == 0, f"{overflow} dropped")
+    report("search(): CUDA vs OpenCL found nonces", found["cuda"] == found["opencl"],
+           f"{len(found['cuda']):,} vs {len(found['opencl']):,} solutions over {span:,} nonces (expected ~{span // 4096:,})")
+    sample = found["cuda"][:: max(1, len(found["cuda"]) // 300)]
+    ok = sum(ref.hit(header, x.to_bytes(8, "big"), height, n) < target for x in sample)
+    report("search(): found nonces verify in Python", ok == len(sample), f"{ok}/{len(sample)} sampled solutions valid")
 
     # 2. five-way agreement on random small-table cases
     sizes = [1 << 16, (1 << 20) + 7, 1000003, 1 << 22]

@@ -1,0 +1,45 @@
+06:42:40 ProofMint miner | 2 device(s): cuda:0 NVIDIA GeForce GTX 1660 SUPER, opencl:0 NVIDIA GeForce GTX 1660 SUPER | chain 31337 | contract 0x5FbDB2315678afecb367f032d93F642f64180aa3 | job tag 'latest'
+06:42:40 beneficiaries 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC, 0x90F79bf6EB2c4f870365E785982E1f101E93b906 | submitter 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 | N=16,777,216 | epoch 120s + grace 30s
+06:42:40 memory pre-flight: table 1.00 GiB
+06:42:40   host RAM available 2.86 GiB of 15.86 GiB; commit available 6.87 GiB of 38.69 GiB
+06:42:40   GPU VRAM free 5.26 GiB of 6.00 GiB
+06:42:40   result: OK
+06:42:40 epoch 0 has started; opening it on-chain
+06:42:42 engine: GpuEngine on NVIDIA GeForce GTX 1660 SUPER
+06:42:43 engine: CudaEngine on NVIDIA GeForce GTX 1660 SUPER
+06:42:47 [1:opencl:0] epoch 0: table built in 1.48s
+06:42:47 [0:cuda:0] epoch 0: table built in 1.55s
+06:42:56   accepted  epoch 0 nonce 0x023c84e655571121 d=564,702,971 -> 0x90F79bf6.. gas 1,123,733 tx 0xdebb0a7ab542075bed8eb5cc2873e001da5b47dbd413a671f9b8ad13b4b8a844
+06:43:14   accepted  epoch 0 nonce 0x023c84e6694044fb d=581,749,406 -> 0x90F79bf6.. gas 1,038,233 tx 0xa38060f3d3418937bed68a9ac2705e70720ac08dc1a5a2d6b36168dbff8d2f58
+06:43:18   accepted  epoch 0 nonce 0x0b314da1e816b73e d=755,396,377 -> 0x3C44CdDd.. gas 1,055,321 tx 0x4bc6c47604205911f858d6cd8718acee24d1a1ecae88bfa95694436bf5850174
+06:43:44  44.34 MH/s total ([0:cuda:0]Cuda 19.32 [1:opencl:0]GpuE 25.02) | found 3 accepted 3 rejected 0 stale 0 | 72C 103W fan 77% VRAM 1912/6144 MiB
+06:43:57   accepted  epoch 0 nonce 0x0b314da21fd8c6cf d=756,401,542 -> 0x90F79bf6.. gas 1,038,233 tx 0xeef67450a92e76e87e14aa2c9a3850df381b192078a3933c61f3701f64ed993c
+06:43:58   accepted  epoch 0 nonce 0x0b314da220c755fc d=761,574,835 -> 0x90F79bf6.. gas 1,038,233 tx 0xf8aa3dec3486d35974a24ce5f6e0cfb7bd86017810936d5964ab77d626b00c5a
+06:44:40 epoch 1 has started; opening it on-chain
+06:44:44   accepted  epoch 0 nonce 0x023c84e6ce23e15a d=566,306,600 -> 0x3C44CdDd.. gas 1,038,221 tx 0xed6af3793f240a7ff8c7a5d59fcdcfc6b56af8be2fe23abc9eaf7bbe06e5dc35
+06:44:44  44.23 MH/s total ([0:cuda:0]Cuda 19.13 [1:opencl:0]GpuE 25.10) | found 6 accepted 6 rejected 0 stale 0 | 74C 103W fan 80% VRAM 1907/6144 MiB
+06:44:47 [0:cuda:0] epoch 1: table built in 1.61s
+06:44:47 [1:opencl:0] epoch 1: table built in 1.68s
+06:45:01   accepted  epoch 1 nonce 0x0b314da279084f66 d=747,894,430 -> 0x90F79bf6.. gas 1,089,545 tx 0x5e0aa70112500d847d3267af083f1783fb033cc902ca8d4fb2ba0c94fab28fa3
+06:45:18   accepted  epoch 1 nonce 0x0b314da2921a8d1d d=722,304,330 -> 0x3C44CdDd.. gas 1,055,333 tx 0x5cf43072efb6036cc6d35722acdaf4c1b751d3b93e0cb04820bd55c27cfd4587
+06:45:19   accepted  epoch 1 nonce 0x0b314da2936f26b4 d=739,047,183 -> 0x3C44CdDd.. gas 1,038,233 tx 0x921319699b2f3999dc847df29387d09692cf6b63a7f9a9978a4db39464eadc51
+06:45:44   accepted  epoch 1 nonce 0x023c84e70f5401d6 d=579,103,740 -> 0x3C44CdDd.. gas 1,038,233 tx 0x9d0ca27a387e426d6d8bd0c3409aed77155b8f5fa0af5ec4cf7b1a1d04b0b0a2
+06:45:45  43.94 MH/s total ([0:cuda:0]Cuda 19.20 [1:opencl:0]GpuE 24.74) | found 10 accepted 10 rejected 0 stale 0 | 75C 103W fan 83% VRAM 1907/6144 MiB
+06:45:51   accepted  epoch 1 nonce 0x0b314da2c1f187b2 d=758,262,995 -> 0x90F79bf6.. gas 1,038,245 tx 0x68a94c45b23bba0296e33f56be3b1f2327a9cfc7630daf989d4484ece3bde30f
+06:46:12   accepted  epoch 1 nonce 0x0b314da2de5e073c d=749,386,445 -> 0x90F79bf6.. gas 1,038,245 tx 0xa405dec5c2c89ec33807485d3803084be3f64e52ea656cba3454f0b8e44a4201
+06:46:16   accepted  epoch 1 nonce 0x023c84e732d29db7 d=568,385,191 -> 0x90F79bf6.. gas 1,038,245 tx 0x5c477cc1e068585720f4192829f52a05600d45d704ec875a8f3aa83bb06629d5
+06:46:20   accepted  epoch 1 nonce 0x023c84e7372caa50 d=568,377,242 -> 0x3C44CdDd.. gas 1,038,233 tx 0x3e9586bbbeea28c87f2c5fde528cf1da7451d69254244c02ea09c4a7e0077965
+06:46:40 epoch 2 has started; opening it on-chain
+06:46:44   accepted  epoch 1 nonce 0x023c84e7520bd668 d=583,253,329 -> 0x3C44CdDd.. gas 1,038,233 tx 0x2466b2fabc9f6ae863e92a45abb827ac0b9a10fb25279a5ec5e332c4d3bd7f92
+06:46:45  43.97 MH/s total ([0:cuda:0]Cuda 19.47 [1:opencl:0]GpuE 24.51) | found 15 accepted 15 rejected 0 stale 0 | 76C 103W fan 84% VRAM 1907/6144 MiB
+06:46:47 [0:cuda:0] epoch 2: table built in 1.53s
+06:46:47 [1:opencl:0] epoch 2: table built in 1.81s
+06:47:08   accepted  epoch 2 nonce 0x023c84e76ba1c379 d=564,668,400 -> 0x90F79bf6.. gas 1,089,545 tx 0x0b136e44584534a9dc8547fe1a9165915b866dfb2258530432c09995652ca554
+06:47:09   accepted  epoch 2 nonce 0x0b314da32d580c35 d=746,464,835 -> 0x90F79bf6.. gas 1,038,245 tx 0xdbfa3f79fd70a7f05b022fc6f102631d21457f86263daf0b4188c5365ed3db36
+06:47:14   accepted  epoch 2 nonce 0x0b314da33501863f d=754,674,931 -> 0x90F79bf6.. gas 1,038,245 tx 0xe24d021f77cf2d9d3dd0b0796e67e73f1a8f8d4b54a62740b0c67b29e54283a0
+06:47:33   accepted  epoch 2 nonce 0x023c84e78812b555 d=581,694,525 -> 0x3C44CdDd.. gas 1,055,333 tx 0x6ca89080390309edfcc7e3e64bcf9510b84c5dc9323e488fa65f3e1d10e17259
+06:47:45  44.29 MH/s total ([0:cuda:0]Cuda 19.64 [1:opencl:0]GpuE 24.65) | found 19 accepted 19 rejected 0 stale 0 | 76C 103W fan 85% VRAM 1907/6144 MiB
+06:47:45 duration reached; waiting for queued submissions
+06:47:45 [0:cuda:0] CudaEngine: 5,502,926,848 hashes, found 9, overflow 0, error None
+06:47:45 [1:opencl:0] GpuEngine: 7,067,402,240 hashes, found 10, overflow 0, error None
+06:47:45 session: found 19, accepted 19, rejected 0, stale 0; submit gas min 1,038,221 / avg 1,050,836 / max 1,123,733

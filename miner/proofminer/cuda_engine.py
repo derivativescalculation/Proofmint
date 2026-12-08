@@ -53,6 +53,7 @@ class SearchResult:
     nonces: list[int]
     hashes: int
     seconds: float
+    overflow: int = 0  # valid solutions found but not recorded because more than max_out appeared in one launch
 
 
 @dataclass
@@ -284,7 +285,7 @@ class CudaEngine:
             raw = np.empty(n, dtype=np.uint64)
             _ok(cu.cuMemcpyDtoH(raw.ctypes.data, self._nonces, 8 * n))
             nonces = sorted(int(x) for x in raw)
-        return SearchResult(nonces, count, time.perf_counter() - t0)
+        return SearchResult(nonces, count, time.perf_counter() - t0, max(0, int(found[0]) - self.max_out))
 
     def autotune(self, header: bytes = bytes(32)) -> int:
         """Grows the batch (a multiple of the block size) until one launch takes ~TARGET_LAUNCH_SECONDS/2+."""
