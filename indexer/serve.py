@@ -52,6 +52,7 @@ def main() -> None:
                   int(os.environ.get("PROOFMINT_CONFIRMATIONS", "0")))
     threading.Thread(target=idx.run, args=(float(os.environ.get("PROOFMINT_INTERVAL", "5")),), daemon=True, name="indexer").start()
     api = Api(rpc, system, db)
+    threading.Thread(target=api.refresh_forever, daemon=True, name="network-refresh").start()
     port = int(os.environ.get("PORT", "8080"))
     srv = ThreadingHTTPServer(("0.0.0.0", port), make_handler(api, answer))
     print(f"ProofMint API + web on :{port} (chain {api.cfg['chainId']}, mining {system['ProofMining']})", flush=True)

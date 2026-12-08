@@ -415,6 +415,9 @@
   }
 
   async function trade(tab = "proof") {
+    if (!st.cfg.contracts.ProofMarket && !st.cfg.contracts.LotMarket) {
+      return `${head("Trade")}<div class="panel center"><h1 style="font-size:18px">Marketplace not deployed</h1><p>The order book and lot market open with the launch contracts.</p><a class="btn" href="#/">Overview</a></div>`;
+    }
     await loadMarket();
     const quotes = Object.values(st.cfg.quotes || {});
     if (!st.ticket.quote || !quotes.includes(st.ticket.quote)) st.ticket.quote = quotes[0];
@@ -533,6 +536,7 @@
     const rpc = { 56: "https://bsc-dataseed.bnbchain.org", 97: "https://data-seed-prebsc-1-s1.bnbchain.org:8545" }[c.chainId] || "http://127.0.0.1:8545";
     const code = (txt) => `<pre class="code">${txt}${copyBtn(txt.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"'))}</pre>`;
     return `${head(`Mine ${sym()}`, "Autolykos v2 · GPU · every proof verified on-chain")}
+      ${c.notice ? `<div class="panel panel-b mt" style="margin:-4px 0 16px;color:var(--warn);font-size:13px">${esc(c.notice)} Mining this deployment costs gas and earns no reward of value.</div>` : ""}
       <div class="cols wide-left">
         ${panel("Setup", `<div class="panel-b steps">
           <div class="step"><b>1</b><div><h3>Install</h3>${code(`git clone https://github.com/derivativescalculation/Proofmint
@@ -802,6 +806,7 @@ python -m proofminer --backend auto mine \\
   (async () => {
     try {
       st.cfg = await api("config");
+      if (st.cfg.notice) $(".strip").textContent = st.cfg.notice;
     } catch (e) {
       view.innerHTML = `<div class="panel center"><h1>API unavailable</h1><p>${esc(e.message)}</p></div>`;
       return;

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sqlite3
 import sys
 import threading
@@ -57,7 +58,8 @@ class Api:
                     "cap": str(self.token.functions.cap().call()), "symbol": self.token.functions.symbol().call(),
                     "lotSize": str(self.lots.functions.lotSize().call()) if self.lots else "0",
                     "contracts": {k: v for k, v in system.items() if k in ("ProofMining", "ProofToken", "MiningLots", "ProofMarket", "LotMarket", "Treasury")},
-                    "quotes": system.get("quotes", {})}
+                    "quotes": system.get("quotes", {}),
+                    "notice": os.environ.get("PROOFMINT_NOTICE") or system.get("notice", "")}
         lot_market = c("LotMarket", "LotMarket") if system.get("LotMarket") else None
         erc20 = json.loads((ABI / "ProofToken.json").read_text())
         self.cfg["takerFeeBps"] = self.market.functions.takerFeeBps().call() if self.market else 0
@@ -81,23 +83,52 @@ class Api:
         return val
 
     # -- handlers ----------------------------------------------------------------------------------------
+    def batch(self, calls):
+        """Runs contract calls as one JSON-RPC batch (one round trip instead of one per call)."""
+        if not calls:
+            return []
+        with self.w3.batch_requests() as b:
+            for c in calls:
+                b.add(c)
+            return list(b.execute())
+
     def network(self):
         f = self.mining.functions
         now = self.w3.eth.get_block("latest")["timestamp"]
         g, L = self.cfg["genesis"], self.cfg["epochLength"]
         cur = (now - g) // L if now >= g else None
+        calls = [f.started(), f.lastOpenedEpoch(), f.proofCount(), self.token.functions.totalSupply()]
+        if cur is not None:
+            calls.append(f.epochReward(cur))
+        if self.lots:
+            lf = self.lots.functions
+            calls += [lf.outstanding(), lf.totalIssued(), lf.totalRedeemed(), self.token.functions.balanceOf(self.lots.address)]
+        r = self.batch(calls)
+        started, last_opened, proof_count, supply = r[:4]
+        i = 4
+        reward = None
+        if cur is not None:
+            reward, i = str(r[4]), 5
         with self.db() as db:
             stats = analytics.epoch_stats(db, L)
         recent = [stats[e]["hashrate_est"] for e in sorted(stats)[-24:] if stats[e]["work"]]
-        out = {"chainTime": now, "currentEpoch": cur, "started": f.started().call(), "lastOpenedEpoch": f.lastOpenedEpoch().call(),
-               "proofCount": f.proofCount().call(), "totalSupply": str(self.token.functions.totalSupply().call()),
-               "cap": self.cfg["cap"], "currentEpochReward": str(f.epochReward(cur).call()) if cur is not None else None,
+        out = {"chainTime": now, "currentEpoch": cur, "started": started, "lastOpenedEpoch": last_opened,
+               "proofCount": proof_count, "totalSupply": str(supply), "cap": self.cfg["cap"], "currentEpochReward": reward,
                "hashrateEstimate24": sum(recent) / len(recent) if recent else 0, "epochEndsAt": g + (cur + 1) * L if cur is not None else g}
         if self.lots:
-            lf = self.lots.functions
-            out["lots"] = {"outstanding": lf.outstanding().call(), "issued": lf.totalIssued().call(),
-                           "redeemed": lf.totalRedeemed().call(), "backingHeld": str(self.token.functions.balanceOf(self.lots.address).call())}
+            out["lots"] = {"outstanding": r[i], "issued": r[i + 1], "redeemed": r[i + 2], "backingHeld": str(r[i + 3])}
         return out
+
+    def refresh_forever(self, interval: float = 3.0):
+        """Keeps the network summary warm so requests never wait on the RPC."""
+        while True:
+            try:
+                val = self.network()
+                with self.lock:
+                    self._cache["network"] = (time.time(), val)
+            except Exception as exc:  # keep serving the last good value
+                print(time.strftime("%H:%M:%S"), f"network refresh failed: {exc}", flush=True)
+            time.sleep(interval)
 
     def epochs(self, limit: int):
         with self.db() as db:
@@ -134,12 +165,14 @@ class Api:
             claims = [c for c in analytics.rows(db, "mining", "Claimed") if c["account"] == addr]
             lots_ev = [e for n in ("Credited", "LotIssued", "Withdrawn") for e in analytics.rows(db, "lots", n)
                        if addr in (e.get("account"), e.get("miner"))] if self.lots else []
-        out = {"address": addr, "proofs": self.proofs(100, addr), "claims": claims,
-               "proofBalance": str(self.token.functions.balanceOf(addr).call())}
+        calls = [self.token.functions.balanceOf(addr)]
         if self.lots:
             lf = self.lots.functions
-            out["lots"] = {"entitlement": str(lf.progress(addr).call()), "credited": str(lf.credited(addr).call()),
-                           "held": lf.balanceOf(addr).call(), "events": lots_ev}
+            calls += [lf.progress(addr), lf.credited(addr), lf.balanceOf(addr)]
+        r = self.batch(calls)
+        out = {"address": addr, "proofs": self.proofs(100, addr), "claims": claims, "proofBalance": str(r[0])}
+        if self.lots:
+            out["lots"] = {"entitlement": str(r[1]), "credited": str(r[2]), "held": r[3], "events": lots_ev}
         return out
 
     def lot(self, lot_id: int):
@@ -182,11 +215,12 @@ class Api:
         with self.db() as db:
             epochs = sorted({p["epoch"] for p in analytics.rows(db, "mining", "ProofInscribed")
                              if account in (p["beneficiary"], p["submitter"])})
-        out = []
-        for e in epochs:
-            if now >= f.epochEnd(e).call() + self.cfg["submissionGrace"] and not f.claimed(e, account).call()                     and f.workOf(e, account).call() > 0:
-                out.append({"epoch": e, "estimated": str(f.pendingReward(e, account).call())})
-        return {"account": account, "claimable": out}
+        g, L = self.cfg["genesis"], self.cfg["epochLength"]
+        closed = [e for e in epochs if now >= g + (e + 1) * L + self.cfg["submissionGrace"]]  # epochEnd(e) + grace
+        r = self.batch([c for e in closed for c in (f.claimed(e, account), f.workOf(e, account))])
+        open_ = [e for k, e in enumerate(closed) if not r[2 * k] and r[2 * k + 1] > 0]
+        rewards = self.batch([f.pendingReward(e, account) for e in open_])
+        return {"account": account, "claimable": [{"epoch": e, "estimated": str(v)} for e, v in zip(open_, rewards)]}
 
     def market_view(self):
         out = {"orders": [], "trades": [], "listings": [], "bids": []}
@@ -214,7 +248,7 @@ class Api:
 
     def profitability(self, q):
         g = lambda k, d: float(q.get(k, [d])[0])
-        net = self.network()
+        net = self.cached("network", 10, self.network)
         f = self.mining.functions
         cur = net["currentEpoch"] or 0
         return analytics.profitability(g("hashrate_mhs", 47), g("power_w", 100), g("kwh_usd", 0.10), g("proof_usd", 0.0),
@@ -251,7 +285,7 @@ def make_handler(api: Api, assistant):
                 if route == "config":
                     return self._json(api.cfg)
                 if route == "network":
-                    return self._json(api.cached("network", 2, api.network))
+                    return self._json(api.cached("network", 10, api.network))
                 if route == "epochs" and len(parts) == 3:
                     return self._json({"epoch": int(parts[2]), "proofs": api.proofs(10_000, epoch=int(parts[2]))})
                 if route == "epochs":
