@@ -249,7 +249,9 @@
         <div class="epoch-n">${cur === null ? "Mining starts" : `Epoch ${cur.toLocaleString("en-US")}`} ${live}</div>
         <div class="count" data-until="${n.epochEndsAt}">${mmss(n.epochEndsAt - chainNow())}</div>
         <div class="progress"><i data-from="${start}" data-len="${L}" style="width:0"></i></div>
-        <div class="kv-row"><span>Reward <b>${tok(n.currentEpochReward || st.cfg.initialEpochReward, 2)} ${sym()}</b></span><span>${dur(L)} epochs</span></div>
+        <div class="kv-row"><span>Reward <b>${tok(n.currentEpochReward || st.cfg.initialEpochReward, 2)} ${sym()}</b></span><span>${cur === null
+          ? `Opens ${new Date(st.cfg.genesis * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC`
+          : `${dur(L)} epochs`}</span></div>
       </div>
       <div class="stats">
         ${stat("Hashrate", hs(n.hashrateEstimate24), "24-epoch average")}

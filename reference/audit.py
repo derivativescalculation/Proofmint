@@ -346,8 +346,10 @@ def main() -> None:
         fees = get_logs(ev(ml, "MiningFee"), start, head, args.log_step) if cfg["feeBps"] else []
         mints = [t for t in get_logs(ev(tokl, "Transfer"), start, head, args.log_step) if t.args["from"] == ZERO]
         if lots is not None:
-            lots_ev = {n: get_logs([getattr(lots.events, n)], start, head, args.log_step) for n in LOT_EVENTS}
-            lots_ev["LotTransfer"] = get_logs([lots.events.Transfer], start, head, args.log_step)
+            # same log endpoints as the other events (the main RPC may not serve eth_getLogs)
+            lotsl = [c.w3.eth.contract(lots.address, abi=lots.abi) for c in ml]
+            lots_ev = {n: get_logs([getattr(c.events, n) for c in lotsl], start, head, args.log_step) for n in LOT_EVENTS}
+            lots_ev["LotTransfer"] = get_logs([c.events.Transfer for c in lotsl], start, head, args.log_step)
     check_completeness(r, m, tok, opened, proofs, claims, mints, fees)
     stream = sorted(opened + proofs, key=lambda e: (e.blockNumber, e.logIndex))
 
