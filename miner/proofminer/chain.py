@@ -54,8 +54,27 @@ class Chain:
         self.genesis = f.genesis().call()
 
     # -- reads -----------------------------------------------------------------------------------
+    def read_at(self, fn):
+        """Calls `fn` at the job block. A literal "finalized" tag fails on public BSC seed nodes
+        ("missing trie node") although the same block is served by number, so the tag is resolved to a
+        number here; if that backend lacks the block, it retries a couple of blocks earlier."""
+        if self.block_tag != "finalized":
+            return fn.call(block_identifier=self.block_tag)
+        latest = self.w3.eth.block_number
+        try:
+            n = min(self.w3.eth.get_block("finalized")["number"], latest)
+        except Exception:
+            n = latest - 2
+        last_exc = None
+        for back in (0, 2, 4):
+            try:
+                return fn.call(block_identifier=n - back)
+            except Exception as exc:  # pruned or not-yet-synced backend behind a load balancer
+                last_exc = exc
+        raise last_exc
+
     def started(self) -> bool:
-        return self.mining.functions.started().call(block_identifier=self.block_tag)
+        return self.read_at(self.mining.functions.started())
 
     def current_epoch(self) -> int:
         """Epoch by the latest block's clock, or -1 before the announced start time."""
@@ -63,14 +82,14 @@ class Chain:
         return -1 if now < self.genesis else (now - self.genesis) // self.epoch_length
 
     def last_opened(self) -> int:
-        return self.mining.functions.lastOpenedEpoch().call(block_identifier=self.block_tag)
+        return self.read_at(self.mining.functions.lastOpenedEpoch())
 
     def job(self, beneficiary: str, tip_bps: int) -> Job:
         f = self.mining.functions
         epoch = self.last_opened()
-        challenge, min_diff, _total, _subs = f.epochState(epoch).call(block_identifier=self.block_tag)
+        challenge, min_diff, _total, _subs = self.read_at(f.epochState(epoch))
         header = job_header(self.chain_id, self.address, epoch, challenge, beneficiary, tip_bps)
-        onchain = f.jobHeader(epoch, beneficiary, tip_bps).call(block_identifier=self.block_tag)
+        onchain = self.read_at(f.jobHeader(epoch, beneficiary, tip_bps))
         if onchain != header:
             raise RuntimeError("contract job header differs from the independent reference computation")
         return Job(epoch, challenge, min_diff, header, f.epochEnd(epoch).call())

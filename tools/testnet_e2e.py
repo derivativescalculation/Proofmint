@@ -218,6 +218,18 @@ def _revert_reason(w3, contract, fn_name, args, sender) -> str:
         return msg[:120]
 
 
+def at_finalized(w3: Web3, fn):
+    """Read at the finalized block by NUMBER (public BSC seeds reject the literal tag), retrying slightly
+    earlier blocks if a load-balanced backend lacks it."""
+    n = min(w3.eth.get_block("finalized")["number"], w3.eth.block_number)
+    for back in (0, 2, 4):
+        try:
+            return fn.call(block_identifier=n - back)
+        except Exception as exc:
+            last = exc
+    raise last
+
+
 def warm_fork(fw: Web3) -> None:
     """A fork of a non-archive node can only load state for ~a minute before the upstream prunes it
     ("missing trie node"). Touch every account the flow needs (the BLAKE2b precompile 0x09) right away
@@ -240,12 +252,12 @@ def cmd_replay(args) -> None:
             rec = _send(w3, acct, m.functions.openEpoch(), 200_000, f"openEpoch-{label}", epoch=epoch)
             txlog(**rec)
     for _ in range(60):
-        if all(m.functions.lastOpenedEpoch().call(block_identifier="finalized") == epoch for m in (mA, mB)):
+        if all(at_finalized(w3, m.functions.lastOpenedEpoch()) == epoch for m in (mA, mB)):
             break
         time.sleep(1)
     gate(mB.functions.lastOpenedEpoch().call() == epoch == mA.functions.lastOpenedEpoch().call(),
          f"epoch {epoch} open on A and B", "could not open the same epoch on both deployments")
-    challenge, min_diff, _, _ = mA.functions.epochState(epoch).call(block_identifier="finalized")
+    challenge, min_diff, _, _ = at_finalized(w3, mA.functions.epochState(epoch))
     header = job_header(CHAIN_ID, a["ProofMining"], epoch, challenge, beneficiary, 0)
     gate(header == mA.functions.jobHeader(epoch, beneficiary, 0).call(), "job header matches the contract",
          "local job header differs from contract")
