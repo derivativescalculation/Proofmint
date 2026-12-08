@@ -34,6 +34,7 @@ from pathlib import Path
 from eth_abi import encode
 from eth_utils import keccak
 from web3 import Web3
+from web3.middleware import ExtraDataToPOAMiddleware
 
 from .protocol import JOB_TAG, MAX_UINT256, job_header
 from .autolykos2 import hit as ref_hit
@@ -84,6 +85,7 @@ def main() -> None:
     args = p.parse_args()
 
     w3 = Web3(Web3.HTTPProvider(args.rpc, request_kwargs={"timeout": 60}))
+    w3.middleware_onion.inject(ExtraDataToPOAMiddleware, layer=0)  # BSC extraData > 32 bytes
     addr = Web3.to_checksum_address(args.contract)
     m = w3.eth.contract(addr, abi=json.loads((ABI / "ProofMining.json").read_text()))
     tok = w3.eth.contract(m.functions.token().call(), abi=json.loads((ABI / "ProofToken.json").read_text()))

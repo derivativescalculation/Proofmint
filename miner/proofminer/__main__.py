@@ -24,7 +24,7 @@ from web3 import Web3
 
 from reference.protocol import check, target
 
-from . import selftest
+from . import preflight, selftest
 from .engine import GpuEngine, list_devices
 from .keyenv import load_key
 from .telemetry import Telemetry
@@ -34,6 +34,25 @@ MAX_DIFFICULTY = 1 << 128
 
 def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
+
+
+def require_memory(args, device, table_size: int) -> None:
+    """Refuses to allocate a GPU table when memory is short. Never touches other processes."""
+    res = preflight.check(table_size, device.name, args.device)
+    for line in res.report().splitlines():
+        log(line)
+    if not res.ok:
+        if getattr(args, "skip_preflight", False):
+            log("  --skip-preflight given: continuing despite the problems above")
+            return
+        sys.exit(2)
+
+
+def cmd_preflight(args) -> None:
+    dev = pick_device(args.device)
+    res = preflight.check(args.table_size, dev.name, args.device)
+    print(res.report())
+    sys.exit(0 if res.ok else 2)
 
 
 def pick_device(index: int):
@@ -55,6 +74,7 @@ def cmd_devices(_args) -> None:
 
 def cmd_selftest(args) -> None:
     dev = pick_device(args.device)
+    require_memory(args, dev, max(args.table_size, 70464240 if (args.ergo or args.vectors) else 0))
     engine = GpuEngine(dev, args.table_size)
     log(f"{dev.name}: table build {engine.build_table(args.height):.2f}s")
     selftest.check_engine(engine, args.height, log=log)
@@ -69,6 +89,7 @@ def cmd_selftest(args) -> None:
 def cmd_bench(args) -> None:
     dev = pick_device(args.device)
     tel = Telemetry(dev.name, args.device)
+    require_memory(args, dev, args.table_size)
     engine = GpuEngine(dev, args.table_size)
     log(f"{dev.name}: table N={args.table_size:,} ({args.table_size * 32 / 2**30:.2f} GiB) built in {engine.build_table(1):.2f}s")
     selftest.check_engine(engine, 1, samples=16, log=log)
@@ -175,6 +196,7 @@ def cmd_mine(args) -> None:
         log(f"mining starts at {time.strftime('%H:%M:%S', time.localtime(chain.genesis))} (in {wait}s); waiting")
         time.sleep(min(max(wait, 1), 15))
 
+    require_memory(args, dev, chain.table_size)
     engine = GpuEngine(dev, chain.table_size)
     sub = Submitter(chain, plog)
     sub.start()
@@ -283,7 +305,12 @@ def cmd_claim(args) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(prog="proofminer", description="ProofMint GPU miner (prototype)")
     p.add_argument("--device", type=int, default=0)
+    p.add_argument("--skip-preflight", action="store_true", help="start even if the memory pre-flight fails")
     sp = p.add_subparsers(dest="cmd", required=True)
+
+    pf = sp.add_parser("preflight", help="check host and GPU memory for a table of the given size")
+    pf.add_argument("--table-size", type=int, default=1 << 26)
+    pf.set_defaults(fn=cmd_preflight)
 
     sp.add_parser("devices").set_defaults(fn=cmd_devices)
 

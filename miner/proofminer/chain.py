@@ -13,6 +13,7 @@ from pathlib import Path
 
 from eth_account import Account
 from web3 import Web3
+from web3.middleware import ExtraDataToPOAMiddleware
 
 from reference.protocol import job_header
 
@@ -32,6 +33,8 @@ class Job:
 class Chain:
     def __init__(self, rpc: str, contract: str, submitter_key: str | None = None, block_tag: str = "auto"):
         self.w3 = Web3(Web3.HTTPProvider(rpc, request_kwargs={"timeout": 30}))
+        # BSC headers carry validator data in extraData (217+ bytes); accept it as web3 does for POA chains.
+        self.w3.middleware_onion.inject(ExtraDataToPOAMiddleware, layer=0)
         if not self.w3.is_connected():
             raise ConnectionError(f"cannot reach RPC {rpc}")
         self.address = Web3.to_checksum_address(contract)
