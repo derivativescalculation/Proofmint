@@ -1,0 +1,14 @@
+seed 2881882584
+  [ok] CUDA vs OpenCL hits: 1,000,000/1,000,000 identical
+  [ok] CUDA vs OpenCL table elements: 100,002/100,002 identical
+  [ok] CUDA vs Python reference hits: 2,000/2,000 identical (random subset)
+  [ok] CUDA vs Python reference table elements: 1,000/1,000 identical
+  [ok] search(): cuda result buffer never overflowed: 0 dropped
+  [ok] search(): opencl result buffer never overflowed: 0 dropped
+  [ok] search(): CUDA vs OpenCL found nonces: 4,127 vs 4,127 solutions over 16,777,216 nonces (expected ~4,096)
+  [ok] search(): found nonces verify in Python: 318/318 sampled solutions valid
+  [ok] CUDA vs Python: 24/24 identical
+  [ok] OpenCL vs Python: 24/24 identical
+  [ok] JavaScript vs Python: 24/24 identical
+  [ok] Solidity (anvil) vs Python: 24/24 identical
+RESULT: ALL IMPLEMENTATIONS AGREE
