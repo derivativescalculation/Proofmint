@@ -12,3 +12,6 @@ deployments/31337.json
 *.key
 keys/
 secrets/
+
+# isolated CUDA environment
+.venv-cuda/

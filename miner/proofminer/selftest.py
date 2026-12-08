@@ -7,7 +7,7 @@ from pathlib import Path
 
 from reference import autolykos2 as ref
 
-from .engine import GpuEngine
+from . import backends
 
 VECTORS = Path(__file__).resolve().parents[2] / "vectors" / "autolykos2.json"
 
@@ -18,7 +18,7 @@ ERGO_N = 70464240
 ERGO_HIT = 0x0002FCB113FE65E5754959872DFDBFFEA0489BF830BEB4961DDC0E9E66A1412A
 
 
-def check_engine(engine: GpuEngine, height: int, samples: int = 64, log=print) -> None:
+def check_engine(engine, height: int, samples: int = 64, log=print) -> None:
     """Compares GPU table elements and hits with the Python reference. Raises AssertionError on mismatch."""
     rng = random.Random(height)
     idx = [0, engine.table_size - 1] + [rng.randrange(engine.table_size) for _ in range(samples)]
@@ -41,7 +41,7 @@ def check_shared_vectors(device, path: Path = VECTORS, log=print) -> int:
         groups.setdefault((v["n"], v["height"]), []).append(v)
     checked = 0
     for (n, height), vs in groups.items():
-        with GpuEngine(device, n) as engine:
+        with backends.open_engine(device, n) as engine:
             engine.build_table(height, log=log)
             for v in vs:
                 got = engine.hits(bytes.fromhex(v["msg"][2:]), int(v["nonce"]), 1)[0]
@@ -54,7 +54,7 @@ def check_shared_vectors(device, path: Path = VECTORS, log=print) -> int:
 def check_ergo_vector(device, log=print) -> None:
     """Rebuilds a 2.1 GiB table for Ergo's official vector and checks the GPU hit."""
     log(f"  building Ergo test table (N={ERGO_N:,}, h={ERGO_HEIGHT}) ...")
-    with GpuEngine(device, ERGO_N) as engine:
+    with backends.open_engine(device, ERGO_N) as engine:
         secs = engine.build_table(ERGO_HEIGHT)
         got = engine.hits(ERGO_MSG, ERGO_NONCE, 1)[0]
     assert got == ERGO_HIT, f"Ergo vector mismatch: {got:064x}"

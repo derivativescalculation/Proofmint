@@ -25,7 +25,7 @@ from web3 import Web3
 from reference.protocol import check, target
 
 from . import preflight, selftest
-from .engine import GpuEngine, list_devices
+from . import backends
 from .keyenv import load_key
 from .telemetry import Telemetry
 
@@ -49,33 +49,45 @@ def require_memory(args, device, table_size: int) -> None:
 
 
 def cmd_preflight(args) -> None:
-    dev = pick_device(args.device)
+    dev = pick_device(args)
     res = preflight.check(args.table_size, dev.name, args.device)
     print(res.report())
     sys.exit(0 if res.ok else 2)
 
 
-def pick_device(index: int):
-    devices = list_devices()
-    if not devices:
-        sys.exit("no OpenCL GPU found")
-    if index >= len(devices):
-        sys.exit(f"device {index} not found ({len(devices)} available)")
-    return devices[index]
+def pick_device(args):
+    try:
+        return backends.resolve(args.backend, args.device, log=log)
+    except RuntimeError as exc:
+        sys.exit(str(exc))
+
+
+def open_engine(args, dev, table_size: int):
+    """Mining engines may fall back from CUDA to OpenCL only with --backend auto."""
+    eng = backends.open_engine(dev, table_size, fallback=args.backend == "auto", log=log)
+    log(f"engine: {type(eng).__name__} on {dev.name}")
+    return eng
 
 
 # -- commands --------------------------------------------------------------------------------------
 def cmd_devices(_args) -> None:
-    for i, d in enumerate(list_devices()):
-        t = Telemetry(d.name).read()
-        print(f"[{i}] {d.name} | {d.platform.name} | {d.global_mem_size / 2**30:.1f} GiB | "
-              f"{d.max_compute_units} CUs | max alloc {d.max_mem_alloc_size / 2**20:.0f} MiB | {t.short()}")
+    for b in ("opencl", "cuda"):
+        for d in backends.list_devices(b):
+            t = Telemetry(d.name).read()
+            if b == "opencl":
+                h = d.handle
+                print(f"[opencl {d.index}] {d.name} | {h.platform.name} | {h.global_mem_size / 2**30:.1f} GiB | "
+                      f"{h.max_compute_units} CUs | max alloc {h.max_mem_alloc_size / 2**20:.0f} MiB | {t.short()}")
+            else:
+                h = d.handle
+                print(f"[cuda {d.index}] {d.name} | sm_{h.compute_capability[0]}{h.compute_capability[1]} | "
+                      f"{h.total_mem / 2**30:.1f} GiB | {t.short()}")
 
 
 def cmd_selftest(args) -> None:
-    dev = pick_device(args.device)
+    dev = pick_device(args)
     require_memory(args, dev, max(args.table_size, 70464240 if (args.ergo or args.vectors) else 0))
-    engine = GpuEngine(dev, args.table_size)
+    engine = backends.open_engine(dev, args.table_size)  # self-test: no fallback
     log(f"{dev.name}: table build {engine.build_table(args.height):.2f}s")
     selftest.check_engine(engine, args.height, log=log)
     engine.destroy()
@@ -87,10 +99,10 @@ def cmd_selftest(args) -> None:
 
 
 def cmd_bench(args) -> None:
-    dev = pick_device(args.device)
+    dev = pick_device(args)
     tel = Telemetry(dev.name, args.device)
     require_memory(args, dev, args.table_size)
-    engine = GpuEngine(dev, args.table_size)
+    engine = open_engine(args, dev, args.table_size)
     log(f"{dev.name}: table N={args.table_size:,} ({args.table_size * 32 / 2**30:.2f} GiB) built in {engine.build_table(1):.2f}s")
     selftest.check_engine(engine, 1, samples=16, log=log)
     engine.autotune()
@@ -224,7 +236,7 @@ def cmd_mine(args) -> None:
     chain = Chain(args.rpc, args.contract, key, args.block_tag)
     del key
     beneficiaries = [Web3.to_checksum_address(b) for b in args.beneficiary.split(",")]
-    dev = pick_device(args.device)
+    dev = pick_device(args)
     tel = Telemetry(dev.name, args.device)
     plog = ProofLog(args.proof_log)
     log(f"ProofMint miner | {dev.name} | chain {chain.chain_id} | contract {chain.address} | job tag '{chain.block_tag}'")
@@ -237,7 +249,7 @@ def cmd_mine(args) -> None:
         time.sleep(min(max(wait, 1), 15))
 
     require_memory(args, dev, chain.table_size)
-    engine = GpuEngine(dev, chain.table_size)
+    engine = open_engine(args, dev, chain.table_size)
     sub = Submitter(chain, plog)
     sub.start()
     nonce = secrets.randbits(63)  # random start so several rigs on one beneficiary never overlap
@@ -334,6 +346,8 @@ def cmd_claim(args) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(prog="proofminer", description="ProofMint GPU miner (prototype)")
     p.add_argument("--device", type=int, default=0)
+    p.add_argument("--backend", choices=backends.BACKENDS, default="opencl",
+                   help="opencl (default, any vendor), cuda (NVIDIA), or auto (CUDA with OpenCL fallback)")
     p.add_argument("--skip-preflight", action="store_true", help="start even if the memory pre-flight fails")
     sp = p.add_subparsers(dest="cmd", required=True)
 
