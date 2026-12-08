@@ -1,5 +1,8 @@
 # ProofMint — Architecture and Feasibility Decisions
 
+> This document records the original feasibility analysis and architecture. For what is implemented,
+> tested and deployed today, see [STATUS.md](STATUS.md); for later decisions, see [DECISIONS.md](DECISIONS.md).
+
 This document records the decisions behind the prototype, what has been measured, and where the
 original brief needs redesign. Measurements were taken on 2026-12-08.
 

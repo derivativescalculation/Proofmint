@@ -10,17 +10,35 @@ GPU proof-of-work mining for **$PROOF**, verified and settled entirely on BNB Sm
 - Rewards can be taken as PROOF or as **mining lots**: transferable ERC-721 receipts, each fully backed by and redeemable once for a fixed amount of PROOF.
 - Every proof, challenge, claim, lot and mint can be re-derived by an **independent auditor** from public chain data.
 
-> **Status:** pre-launch. The smart contracts have **not had an external security audit**. They are
-> immutable once deployed and have no admin keys. Use at your own risk; see `LICENSE`.
+> **Status: pre-launch.** The features above are implemented in this repository and tested on local
+> chains. **$PROOF has not launched.** The only public deployment is a bounded BSC mainnet test of an
+> earlier, lot-free version using a worthless test token (tPROOF; see
+> [docs/MAINNET_TEST.md](docs/MAINNET_TEST.md)). The contracts have **not had an external security audit**,
+> which is required before any real launch. They are immutable and have no admin keys. Use at your own
+> risk; see `LICENSE`. Exact per-component status: [docs/STATUS.md](docs/STATUS.md).
+
+## What is implemented
+
+| Area | Status |
+|---|---|
+| Autolykos v2 GPU miner (OpenCL default, CUDA optional, multi-device) | Implemented; OpenCL 47.2 MH/s and CUDA 39.4 MH/s measured on a GTX 1660 SUPER |
+| On-chain proof verification, epochs, emission, claims (`ProofMining`, `ProofToken`) | Implemented; tested; earlier version exercised on BSC mainnet with tPROOF |
+| Mining lots: ERC-721, issuance from verified entitlement, redemption, direct withdrawal (`MiningLots`) | Implemented; tested locally; not deployed |
+| P2P marketplace: PROOF order book (`ProofMarket`), lot listings and any-lot bids (`LotMarket`), fee treasury | Implemented; unit-tested; invariant suites pending; not deployed |
+| Mining pool with non-custodial Merkle payouts (`pool/`, `PoolPayout`) | Implemented; tested locally |
+| Independent auditor (proofs, challenges, claims, lots, supply) | Implemented; mutation-tested |
+| Indexer / public API, AI mining assistant, web app | In progress / not started |
 
 ## Planned launch parameters
 
+These are verified against the contracts by `contracts/test/LaunchParameters.t.sol`.
+
 | Parameter | Value |
 |---|---|
-| Max supply | 21,000,000 PROOF, 100% mined (no premine, no team allocation) |
+| Max supply | 21,000,000 PROOF cap, 100% mined (no premine, no team allocation). Total mintable: 20,999,999.99999999999937 (halving round-down) |
 | Epoch | 1 hour, plus a 10-minute submission grace |
-| Epoch reward | 300 PROOF, halving every 35,000 epochs (~4 years) |
-| Mining lot | 10 PROOF |
+| Epoch reward | 300 PROOF, halving every 35,000 epochs (~3.99 years); year 1: 2,629,800 PROOF if every epoch is mined |
+| Mining lot | **10 PROOF, a placeholder** (not final; set together with the tokenomics) |
 | PoW table | Autolykos v2, N = 2^26 (2 GiB; GPUs with 4 GB+) |
 
 ## Documentation
@@ -30,7 +48,8 @@ GPU proof-of-work mining for **$PROOF**, verified and settled entirely on BNB Sm
 | [spec/PROTOCOL.md](spec/PROTOCOL.md) | Exact mining, challenge, difficulty, emission and claim rules |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture and feasibility measurements |
 | [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) | Internal security review (Q1–Q10), findings and fixes |
-| [docs/MINING_LOTS_PROPOSAL.md](docs/MINING_LOTS_PROPOSAL.md) | Mining-lot design |
+| [docs/STATUS.md](docs/STATUS.md) | Implementation status per component |
+| [docs/MINING_LOTS_PROPOSAL.md](docs/MINING_LOTS_PROPOSAL.md) | Mining-lot design (approved) and implementation notes |
 | [docs/MAINNET_READINESS.md](docs/MAINNET_READINESS.md), [docs/MAINNET_TEST.md](docs/MAINNET_TEST.md) | Mainnet readiness and the bounded mainnet test run (tPROOF) |
 | [docs/STEP3_CUDA.md](docs/STEP3_CUDA.md) | GPU backends, measured benchmarks and methodology |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Decision log |
@@ -39,7 +58,9 @@ GPU proof-of-work mining for **$PROOF**, verified and settled entirely on BNB Sm
 
 ```
 contracts/   Foundry: ProofToken (capped BEP-20), ProofMining (epochs, on-chain verification, claims),
-             MiningLots (ERC-721 lots), lib/Autolykos2.sol (on-chain PoW verifier)
+             MiningLots (ERC-721 lots), ProofMarket + LotMarket (P2P marketplace), Treasury, PoolPayout,
+             lib/Autolykos2.sol (on-chain PoW verifier)
+pool/        Mining pool server (share verification, on-chain proofs, Merkle payouts)
 miner/       GPU miner: OpenCL and CUDA kernels, multi-GPU, telemetry, memory pre-flight
 reference/   Python reference PoW, job format, independent auditor
 tools/       Deployment, cross-implementation checks, benchmarks, JavaScript verifier

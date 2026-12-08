@@ -1,0 +1,61 @@
+# ProofMint — Implementation Status
+
+Updated 2026-12-08. Legend:
+- **Implemented**: code in this repository with automated tests passing locally.
+- **Deployed**: live on a public network.
+- **Proposed**: design document only.
+
+Nothing in this repository has had an **external** security audit. A real $PROOF launch requires one,
+together with an independent review of the miner and proof verification.
+
+## Smart contracts (`contracts/src`)
+
+| Contract | Status | Tests | Public deployment |
+|---|---|---|---|
+| `lib/Autolykos2.sol` (on-chain PoW verifier) | Implemented | Ergo vector, 10 shared vectors, 201 random differential cases vs Python, verified on the BSC mainnet client | Used by the deployments below |
+| `ProofMining.sol` (epochs, challenge, verification, claims) | Implemented | 24 security tests (Q1–Q10), 12 unit tests, 6 invariants, 6 launch-parameter tests | **BSC mainnet test deployment of an earlier version (tPROOF, no lots)**: `0xe3D5…1DD0` (see `docs/MAINNET_TEST.md`). The current version, with lots, is not deployed anywhere public. |
+| `ProofToken.sol` (capped BEP-20) | Implemented | covered above | tPROOF test token only |
+| `MiningLots.sol` (ERC-721 lots) | Implemented | 15 unit/fuzz tests, 4 invariants (backing, entitlement conservation, supply accounting, lot counters), lots end to end on anvil | Not deployed |
+| `ProofMarket.sol` (PROOF order book) | Implemented | 10 unit/fuzz tests | Not deployed |
+| `LotMarket.sol` (lot listings, any-lot bids) | Implemented | 8 unit/fuzz tests (+1 pool-payout-via-lots test in the same suite) | Not deployed |
+| `Treasury.sol` (timelocked fee reserves) | Implemented | 2 tests | Not deployed |
+| `PoolPayout.sol` (non-custodial pool payouts) | Implemented | 2 tests, plus lots pull, plus pool end to end on anvil | Not deployed |
+
+Totals: 93 tests passing in 12 suites, plus 1 opt-in FFI differential suite.
+
+Still owed before mainnet:
+- invariant suites for `ProofMarket`, `LotMarket` and `Treasury`;
+- external audit.
+
+## Mining software (`miner/`)
+
+| Component | Status |
+|---|---|
+| OpenCL backend (default, any vendor) | Implemented. 47.1–47.2 MH/s on a GTX 1660 SUPER (measured) |
+| CUDA backend (NVIDIA, NVRTC) | Implemented and bit-exact with OpenCL. 39.38 MH/s (measured; slower than OpenCL, so not the default). 24-hour stability run in progress |
+| Multi-device (`--devices`) | Implemented. Tested with two workers on one GPU; **untested on two or more physical GPUs** |
+| Memory pre-flight, telemetry, finalized-block job reads, background job refresh | Implemented, exercised on BSC mainnet (tPROOF) |
+| Solo mining, claims, lots commands (`lots status/issue/withdraw/redeem`) | Implemented; lots commands tested against anvil |
+| Pool client (`proofminer pool`) | Implemented; protocol tested with CPU clients; GPU pool run pending |
+| Downloadable signed binary | **Not done** (needs packaging, the NVRTC redistribution decision, and code signing) |
+
+## Infrastructure
+
+| Component | Status |
+|---|---|
+| Independent auditor (`reference/audit.py`) | Implemented. Re-derives proofs, challenges, claims, mints and lots (provenance, ownership, redemption, backing). Mutation-tested. Works from logs or receipts |
+| Pool server (`pool/`) | Implemented; end-to-end test on anvil (shares, rejections, on-chain proofs, Merkle payouts, claims) |
+| Indexer, public API, analytics, anomaly detection (`indexer/`) | **In progress**: code written, not yet tested or committed |
+| AI mining assistant | **In progress** (Claude API with rule-based fallback) |
+| Web application | **Not started** |
+
+## Parameters
+
+The documented launch parameters are verified against the contracts by `contracts/test/LaunchParameters.t.sol`:
+- 21,000,000 cap;
+- 1-hour epochs with 10-minute grace;
+- 300 PROOF per epoch, halving every 35,000 epochs;
+- 2,629,800 PROOF in the first year if every epoch is mined;
+- 20,999,999.99999999999937 PROOF total mintable.
+
+The **10 PROOF lot size is a placeholder**, to be finalized with the tokenomics.

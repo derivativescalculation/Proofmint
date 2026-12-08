@@ -1,6 +1,7 @@
-# Proposal — GPU Mining Lots
+# GPU Mining Lots — Design (approved) and Implementation Notes
 
-Status: **proposal, awaiting approval. Nothing implemented.** Date: 2026-12-08.
+Status: **approved (Approach A) and implemented in the contracts; tested locally; not deployed; not externally
+audited.** Approved 2026-12-08. The design below is kept as approved. Implementation notes are in §6.
 
 ## 1. Review of what exists today (unchanged by this proposal)
 
@@ -163,3 +164,37 @@ example, `L = R/100` caps issuance at about 100 lots per epoch network-wide.
    `claimAndRedeem` convenience for miners and pools who want PROOF (costs extra gas; same accounting).
 4. **Order of work.** Either finish Step 3 (CUDA) first and do lots next, or switch now. In both cases
    the lot marketplace stays in Step 6.
+
+## 6. Implementation notes (2026-12-08)
+
+**Owner's decisions:**
+1. Lot size: **1% of one epoch's emission for testing**. The launch configuration uses **10 PROOF as a
+   documentation placeholder**. The final lot size is a fixed PROOF amount, to be set with the tokenomics.
+2. Remainder: withdrawable as PROOF, carried forward across epochs until then.
+3. Direct PROOF: available as an alternative to lots.
+
+**What is implemented:**
+
+| Item | Where | Matches the design |
+|---|---|---|
+| `Config.lotSize` (0 keeps the original behaviour) | `ProofMining.sol` | yes |
+| Claim mints the reward to MiningLots, then credits the account | `ProofMining.claim` | yes. Submission, verification, difficulty and emission are unchanged. |
+| ERC-721 "ProofMint Mining Lot" (PMLOT), fully backed | `MiningLots.sol` | yes |
+| `issueLots(maxLots)`: owner converts whole multiples of `lotSize` | `MiningLots.sol` | yes. Bounded loop; the owner decides, not third parties. |
+| `withdraw(amount, to)`: any part of the unissued entitlement as PROOF | `MiningLots.sol` | **One function covers both the "direct PROOF" option and the remainder withdrawal** (the proposal named a separate `withdrawRemainder`). |
+| `redeem` / `redeemMany`: burn and pay `lotSize` to the owner, once | `MiningLots.sol` | yes |
+| Provenance (`lotInfo`: miner, issuance time, entitlement offset) | `MiningLots.sol` | yes; survives redemption |
+| Lot marketplace: escrowed listings plus "any lot" bids | `LotMarket.sol` | yes (§4.1) |
+| Pools paid through lots | `PoolPayout.pullFromLots` | yes (§4.2) |
+| Auditor reconstruction | `reference/audit.py` → `audit_lots` | yes. Rebuilds entitlement streams, issuance and provenance, ownership, single redemption, withdrawals, counters and full backing. Fails when any event is withheld (tested). |
+
+**Tests:**
+- 15 unit/fuzz tests (`MiningLots.t.sol`);
+- 4 invariants over random mining/claim/issue/withdraw/transfer/redeem sequences (`MiningLotsInvariant.t.sol`): full backing, entitlement conservation, supply = circulating + backing, lot counters;
+- lots end to end on a local node with the auditor in log and receipt modes (`tests/test_integration_lots.py`);
+- lot-market and pool-payout tests.
+
+**Not yet done:**
+- mainnet gas measurements for lot actions;
+- external audit;
+- a final lot size.

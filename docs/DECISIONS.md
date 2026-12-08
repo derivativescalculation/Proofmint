@@ -73,3 +73,19 @@ Free public BSC endpoints cannot serve a deployment's log history: rate limits, 
 known transactions and prove completeness from `proofCount`, every epoch's challenge and submission count,
 and total supply. Any unrecorded third-party proof or claim makes it fail. A production indexer
 (Step 5) should use an archive or log-indexing provider.
+
+## D-014 · Mining lots implemented (2026-12-08)
+Approach A from MINING_LOTS_PROPOSAL.md: fixed-size ERC-721 lots issued from verified, epoch-settled PROOF
+entitlement (never raw hashes), fully backed by PROOF held in MiningLots. Remainders carry forward; direct
+PROOF withdrawal is optional; redemption burns the lot. Lot size: 1% of one epoch's emission in tests,
+10 PROOF as the launch placeholder (not final).
+
+## D-015 · External audit required before any real $PROOF launch (2026-12-08)
+This supersedes the earlier instruction to launch without an audit. Required first: an external smart
+contract audit, an independent review of the miner and proof verification, and supply, reward, lot-backing
+and marketplace test suites. The existing mainnet tPROOF test deployments stay untouched.
+
+## D-016 · Scope: no launchpad, no additional tokens (2026-12-08)
+ProofMint stays focused on Autolykos v2 GPU mining, on-chain proof verification, $PROOF with a fixed
+emission schedule, ERC-721 mining lots with redemption and direct withdrawal, and the native P2P
+marketplace. A permissionless asset launchpad was considered and is out of scope.
