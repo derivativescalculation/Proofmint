@@ -22,8 +22,8 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 | A8 | Hostile-token and reentrancy tests for markets (fee-on-transfer and callback tokens are rejected by the whitelist; ERC-721 receiver reentrancy) | Dev | ✅ (5 tests) |
 | A9 | Static analysis (Slither) and coverage report; fix or document every finding | Dev | ✅ (no High; 2 fixed, 35 triaged; docs/STATIC_ANALYSIS.md) |
 | A10 | Gas snapshot for every user action (submit, claim, issue, redeem, withdraw, list, buy, bid, sell) | Dev | ✅ (docs/GAS.md) |
-| A11 | Full-system rehearsal on a local BSC mainnet fork with the exact launch configuration: deploy → mine (GPU) → claim → lots → marketplace → pool → indexer/API/web → audit | Dev | ⬜ |
-| A12 | Final lot size (fixed PROOF amount; 10 PROOF is a placeholder) | **Owner** | ⬜ |
+| A11 | Full-system rehearsal on a local BSC mainnet fork with the exact launch configuration: deploy → mine (GPU) → claim → lots → marketplace → pool → indexer/API/web → audit | Dev | ✅ 28 checks, 7 GPU proofs, audit OK (`tools/launch_rehearsal.py`); pool not included (E4) |
+| A12 | Final lot size | **Owner** | ✅ 10 PROOF (deployed) |
 
 ## Phase B — Miner and infrastructure
 
@@ -56,7 +56,7 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 
 | # | Item | Owner | Status |
 |---|---|---|---|
-| D1 | External smart-contract audit (ProofMining, Autolykos2, ProofToken, MiningLots, ProofMarket, LotMarket, Treasury, PoolPayout) | **Owner** engages **External** | ⬜ |
+| D1 | External smart-contract audit (ProofMining, Autolykos2, ProofToken, MiningLots, ProofMarket, LotMarket, Treasury, PoolPayout) | **Owner** engages **External** | ⬜ launched without it (owner decision D-018) |
 | D2 | Independent review of the miner and proof verification (GPU kernels, reference, auditor) | **External** | ⬜ |
 | D3 | Fix audit findings, re-test, auditor sign-off on the final commit | Dev + External | ⬜ |
 | D4 | Bug bounty program (scope, rewards, disclosure policy) | **Owner** | ⬜ |
@@ -66,12 +66,12 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 
 | # | Item | Owner | Status |
 |---|---|---|---|
-| E1 | Treasury owner: a multisig (e.g. Safe) address for marketplace fees | **Owner** | ⬜ |
+| E1 | Treasury owner | **Owner** | ✅ hot wallet 0x2309…7bb6 (owner's choice; a Safe was recommended) |
 | E2 | Launch deployer: fresh hardware-wallet or Safe-controlled key (not the `.env` test key), funded with ~0.02 BNB | **Owner** | ⬜ |
 | E3 | Hosting on **Railway** (decided): one service runs indexer + API + web (`Dockerfile`, `railway.json`, docs/DEPLOY_RAILWAY.md); domain; production RPC with log access (paid provider) | **Owner** (domain, paid RPC) / Dev | 🔄 live preview on Railway (https://proofmint-web-production.up.railway.app, tPROOF test deployment); custom domain and paid RPC pending |
 | E4 | Official pool: server host, operator key, PoolPayout deployment, fee (1%) confirmation | **Owner** / Dev | ⬜ |
 | E5 | `ANTHROPIC_API_KEY` and spending limit for the assistant (optional; rule-based fallback otherwise) | **Owner** | ⬜ |
-| E6 | Source verification on BscScan (API key) / Sourcify for every contract | Dev (needs E3 key) | ⬜ |
+| E6 | Source verification on BscScan (API key) / Sourcify for every contract | Dev | ✅ Sourcify exact match for all 6 (`tools/verify_sources.py`); BscScan badge needs a BscScan API key |
 | E7 | Release tag of the audited commit; signed miner release on GitHub | Dev | ⬜ |
 | E8 | Announcement: contract addresses, mining start time (48 h after deployment), docs, risk disclosures | **Owner** | ⬜ |
 
@@ -79,9 +79,9 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 
 | # | Item | Owner | Status |
 |---|---|---|---|
-| F1 | `deploy_system.py --preset mainnet-launch --launch --confirm-chain 56 --treasury-owner <Safe>`; on-chain bytecode verified | Dev + Owner (signs) | ⬜ |
-| F2 | Publish addresses; indexer, API, web and pool go live; monitoring on | Dev | ⬜ |
-| F3 | At start time: first epoch opened, first proofs accepted, independent audit run | Dev | ⬜ |
+| F1 | `deploy_system.py --preset mainnet-launch --launch --confirm-chain 56 --treasury-owner <wallet>`; on-chain bytecode verified | Dev + Owner (signs) | ✅ 2026-12-08, block 138181164, 0.00055 BNB; audit OK (31 checks) |
+| F2 | Publish addresses; indexer, API, web and pool go live; monitoring on | Dev | 🔄 addresses in README, site live on the launch contracts; pool pending (E4) |
+| F3 | At start time (2026-12-10 16:46:35 UTC): first epoch opened, first proofs accepted, independent audit run | Dev | ⬜ |
 | F4 | After epoch 0 settles: first claims, lot issuance and redemption verified on mainnet | Dev | ⬜ |
 | F5 | Daily independent audit for the first 2 weeks; anomaly alerts reviewed | Dev | ⬜ |
 | F6 | Incident runbook ready (RPC outage, pool outage, miner bug, contract issue: contracts are immutable, so the response is communication plus, if needed, a migration plan) | Dev + Owner | ⬜ |

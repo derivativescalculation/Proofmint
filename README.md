@@ -10,12 +10,23 @@ GPU proof-of-work mining for **$PROOF**, verified and settled entirely on BNB Sm
 - Rewards can be taken as PROOF or as **mining lots**: transferable ERC-721 receipts, each fully backed by and redeemable once for a fixed amount of PROOF.
 - Every proof, challenge, claim, lot and mint can be re-derived by an **independent auditor** from public chain data.
 
-> **Status: pre-launch.** The features above are implemented in this repository and tested on local
-> chains. **$PROOF has not launched.** The only public deployment is a bounded BSC mainnet test of an
-> earlier, lot-free version using a worthless test token (tPROOF; see
-> [docs/MAINNET_TEST.md](docs/MAINNET_TEST.md)). The contracts have **not had an external security audit**,
-> which is required before any real launch. They are immutable and have no admin keys. Use at your own
-> risk; see `LICENSE`. Exact per-component status: [docs/STATUS.md](docs/STATUS.md).
+> **Status: deployed on BNB Smart Chain mainnet. Mining opens 2026-12-10 16:46:35 UTC.**
+> Site: https://proofmint-web-production.up.railway.app. The contracts are immutable, have no admin keys,
+> and are source-verified on Sourcify. They have **not had an external security audit** (owner decision,
+> docs/DECISIONS.md D-018). Use at your own risk; see `LICENSE`.
+> Status per component: [docs/STATUS.md](docs/STATUS.md).
+
+| Contract (BSC, chain 56) | Address |
+|---|---|
+| ProofMining | `0x482601DC3B0f69837CEDDaE374ea68A6Bb56Dd24` |
+| ProofToken ($PROOF) | `0x77aC458C5a0Ec8F7186f606c8bae7BE508aad7C9` |
+| MiningLots (PMLOT) | `0xc7a5439be1f8C16C8029Fcf9d9aa7190dFAE3eaf` |
+| Treasury | `0xFe7054EdCC7B05070446FFc8177F4260d7d0b0c2` |
+| ProofMarket | `0xB0eE4B5db169100EcA4fC8B57f19229aa9e4D59f` |
+| LotMarket | `0xfBcF5B4d0211A5b54C5F681Dd394Ca923aFB3246` |
+
+Deployment record: [deployments/56-system.json](deployments/56-system.json). Pre-launch rehearsal on a mainnet
+fork: [deployments/56-launch-rehearsal.json](deployments/56-launch-rehearsal.json).
 
 ## What is implemented
 
@@ -41,7 +52,7 @@ These are verified against the contracts by `contracts/test/LaunchParameters.t.s
 | Mining fee | 2% of every claimed reward to the treasury wallet; miners receive 98%. Fixed in the contract, at most 10% by construction |
 | Epoch | 1 hour, plus a 10-minute submission grace |
 | Epoch reward | 300 PROOF, halving every 35,000 epochs (~3.99 years); year 1: 2,629,800 PROOF if every epoch is mined |
-| Mining lot | **10 PROOF, a placeholder** (not final; set together with the tokenomics) |
+| Mining lot | 10 PROOF (deployed) |
 | PoW table | Autolykos v2, N = 2^26 (2 GiB; GPUs with 4 GB+) |
 
 ## Documentation
