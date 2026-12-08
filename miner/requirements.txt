@@ -5,3 +5,4 @@ web3>=7,<8
 eth-abi>=5
 eth-account>=0.13
 pytest>=8
+anthropic>=1,<2      # optional: mining assistant (falls back to built-in rules)

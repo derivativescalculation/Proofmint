@@ -33,8 +33,8 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 | B2 | CUDA 24-hour stability run (`deployments/stability/`) | Dev | 🔄 (finishes ~06:50, 2026-12-09) |
 | B3 | Pool server and client, Merkle payouts (local tests) | Dev | ✅ |
 | B4 | GPU pool run (real GPU workers against the pool server) | Dev | ⬜ (after B2 frees the GPU) |
-| B5 | Indexer + public API + analytics/anomaly detection: test and commit | Dev | 🔄 |
-| B6 | AI mining assistant (Claude API with rule-based fallback; never in the reward path) | Dev | 🔄 |
+| B5 | Indexer + public API + analytics/anomaly detection: test and commit | Dev | ✅ (6 integration tests against real chain activity) |
+| B6 | AI mining assistant (Claude API with rule-based fallback; never in the reward path) | Dev | ✅ (rule fallback tested; live Claude answers need E5) |
 | B7 | Windows miner package (PyInstaller), SHA-256 checksums, reproducible build script | Dev | ⬜ |
 | B8 | Linux miner instructions and tests (OpenCL/CUDA) | Dev | ⬜ |
 | B9 | Code-signing certificate for the Windows miner (antivirus false positives) | **Owner** | ⬜ |

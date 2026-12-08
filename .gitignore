@@ -17,3 +17,5 @@ secrets/
 .venv-cuda/
 deployments/stability/
 pool-data/
+proofmint-index.db
+*.db

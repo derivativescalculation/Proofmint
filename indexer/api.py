@@ -1,0 +1,278 @@
+"""ProofMint public API and web host.
+
+    python -m indexer.api --rpc URL --system deployments/56-system.json --db proofmint-index.db --port 8080
+
+Endpoints (JSON). Every list item carries its tx hash and block for on-chain traceability.
+  GET  /api/config                      chain, contract addresses, emission parameters
+  GET  /api/network                     current epoch, supply, lots, recent hashrate estimate
+  GET  /api/epochs?limit=50             per-epoch work, proofs, miners, hashrate estimate
+  GET  /api/epochs/<n>                  one epoch with all its proofs
+  GET  /api/proofs?limit=50&miner=0x..  latest proofs ("inscriptions")
+  GET  /api/miners?limit=50             leaderboard by work over the last 24 epochs
+  GET  /api/miners/<addr>               proofs, claims, live entitlement, lots and balances
+  GET  /api/lots/<id>                   lot provenance and history
+  GET  /api/market                      open PROOF orders (live), recent trades, lot listings and bids
+  GET  /api/anomalies                   monitoring alerts with thresholds
+  GET  /api/profitability?hashrate_mhs=&power_w=&kwh_usd=&proof_usd=&bnb_usd=
+  POST /api/assist  {"question": "...", "telemetry": {...}}   mining assistant
+  /                                      web app (web/)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sqlite3
+import sys
+import threading
+import time
+from collections import defaultdict
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from web3 import Web3
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from indexer import analytics  # noqa: E402
+from indexer.indexer import ABI, web3  # noqa: E402
+
+WEB = ROOT / "web"
+
+
+class Api:
+    def __init__(self, rpc: str, system: dict, db_path: str):
+        self.w3 = web3(rpc)
+        self.system = system
+        self.db_path = db_path
+        c = lambda key, abi: self.w3.eth.contract(Web3.to_checksum_address(system[key]), abi=json.loads((ABI / f"{abi}.json").read_text()))
+        self.mining = c("ProofMining", "ProofMining")
+        self.token = c("ProofToken", "ProofToken")
+        self.lots = c("MiningLots", "MiningLots") if system.get("MiningLots") else None
+        self.market = c("ProofMarket", "ProofMarket") if system.get("ProofMarket") else None
+        f = self.mining.functions
+        self.cfg = {"chainId": self.w3.eth.chain_id, "genesis": f.genesis().call(), "epochLength": f.epochLength().call(),
+                    "submissionGrace": f.submissionGrace().call(), "tableSize": f.tableSize().call(),
+                    "initialEpochReward": str(f.initialEpochReward().call()), "halvingInterval": f.halvingInterval().call(),
+                    "cap": str(self.token.functions.cap().call()), "symbol": self.token.functions.symbol().call(),
+                    "lotSize": str(self.lots.functions.lotSize().call()) if self.lots else "0",
+                    "contracts": {k: v for k, v in system.items() if k in ("ProofMining", "ProofToken", "MiningLots", "ProofMarket", "LotMarket", "Treasury")},
+                    "quotes": system.get("quotes", {})}
+        self._cache: dict[str, tuple[float, object]] = {}
+        self.lock = threading.Lock()
+
+    def db(self):
+        return sqlite3.connect(self.db_path)
+
+    def cached(self, key: str, ttl: float, fn):
+        with self.lock:
+            hit = self._cache.get(key)
+            if hit and time.time() - hit[0] < ttl:
+                return hit[1]
+        val = fn()
+        with self.lock:
+            self._cache[key] = (time.time(), val)
+        return val
+
+    # -- handlers ----------------------------------------------------------------------------------------
+    def network(self):
+        f = self.mining.functions
+        now = self.w3.eth.get_block("latest")["timestamp"]
+        g, L = self.cfg["genesis"], self.cfg["epochLength"]
+        cur = (now - g) // L if now >= g else None
+        with self.db() as db:
+            stats = analytics.epoch_stats(db, L)
+        recent = [stats[e]["hashrate_est"] for e in sorted(stats)[-24:] if stats[e]["work"]]
+        out = {"chainTime": now, "currentEpoch": cur, "started": f.started().call(), "lastOpenedEpoch": f.lastOpenedEpoch().call(),
+               "proofCount": f.proofCount().call(), "totalSupply": str(self.token.functions.totalSupply().call()),
+               "cap": self.cfg["cap"], "currentEpochReward": str(f.epochReward(cur).call()) if cur is not None else None,
+               "hashrateEstimate24": sum(recent) / len(recent) if recent else 0, "epochEndsAt": g + (cur + 1) * L if cur is not None else g}
+        if self.lots:
+            lf = self.lots.functions
+            out["lots"] = {"outstanding": lf.outstanding().call(), "issued": lf.totalIssued().call(),
+                           "redeemed": lf.totalRedeemed().call(), "backingHeld": str(self.token.functions.balanceOf(self.lots.address).call())}
+        return out
+
+    def epochs(self, limit: int):
+        with self.db() as db:
+            stats = analytics.epoch_stats(db, self.cfg["epochLength"])
+        out = []
+        for e in sorted(stats, reverse=True)[:limit]:
+            s = stats[e]
+            out.append({"epoch": e, "work": str(s["work"]), "proofs": s["proofs"], "miners": len(s["miners"]),
+                        "hashrateEstimate": s["hashrate_est"], "opened": s.get("opened")})
+        return out
+
+    def proofs(self, limit: int, miner: str | None = None, epoch: int | None = None):
+        with self.db() as db:
+            ps = list(analytics.rows(db, "mining", "ProofInscribed"))
+        if miner:
+            ps = [p for p in ps if p["beneficiary"].lower() == miner.lower()]
+        if epoch is not None:
+            ps = [p for p in ps if p["epoch"] == epoch]
+        return ps[::-1][:limit]
+
+    def miners(self, limit: int):
+        with self.db() as db:
+            stats = analytics.epoch_stats(db, self.cfg["epochLength"])
+        work = defaultdict(int)
+        for e in sorted(stats)[-24:]:
+            for m, w in stats[e]["miners"].items():
+                work[m] += w
+        total = sum(work.values()) or 1
+        return [{"miner": m, "work": str(w), "share": w / total} for m, w in sorted(work.items(), key=lambda kv: -kv[1])[:limit]]
+
+    def miner(self, addr: str):
+        addr = Web3.to_checksum_address(addr)
+        with self.db() as db:
+            claims = [c for c in analytics.rows(db, "mining", "Claimed") if c["account"] == addr]
+            lots_ev = [e for n in ("Credited", "LotIssued", "Withdrawn") for e in analytics.rows(db, "lots", n)
+                       if addr in (e.get("account"), e.get("miner"))] if self.lots else []
+        out = {"address": addr, "proofs": self.proofs(100, addr), "claims": claims,
+               "proofBalance": str(self.token.functions.balanceOf(addr).call())}
+        if self.lots:
+            lf = self.lots.functions
+            out["lots"] = {"entitlement": str(lf.progress(addr).call()), "credited": str(lf.credited(addr).call()),
+                           "held": lf.balanceOf(addr).call(), "events": lots_ev}
+        return out
+
+    def lot(self, lot_id: int):
+        lf = self.lots.functions
+        info = lf.lotInfo(lot_id).call()
+        with self.db() as db:
+            hist = [e for n in ("LotIssued", "Redeemed", "Transfer") for e in analytics.rows(db, "lots", n)
+                    if e.get("id") == lot_id or e.get("tokenId") == lot_id]
+        owner = None
+        try:
+            owner = lf.ownerOf(lot_id).call()
+        except Exception:
+            pass
+        return {"id": lot_id, "miner": info[0], "issuedAt": info[1], "entitlementStart": str(info[2]),
+                "lotSize": self.cfg["lotSize"], "owner": owner, "redeemed": lf.isRedeemed(lot_id).call(),
+                "history": sorted(hist, key=lambda e: (e["block"], e["logIndex"]))}
+
+    def market_view(self):
+        out = {"orders": [], "trades": [], "listings": [], "bids": []}
+        if self.market:
+            ids, orders = self.market.functions.activeOrders(0, 500).call()
+            out["orders"] = [{"id": i, "maker": o[0], "side": ["sell", "buy"][o[1]], "quote": o[2], "price": str(o[3]),
+                              "remaining": str(o[4]), "expiry": o[7]} for i, o in zip(ids, orders)]
+        with self.db() as db:
+            out["trades"] = list(analytics.rows(db, "market", "Trade"))[::-1][:100]
+            listed = {e["lotId"]: e for e in analytics.rows(db, "lotmarket", "Listed")}
+            for n in ("ListingCancelled", "LotSold"):
+                for e in analytics.rows(db, "lotmarket", n):
+                    if listed.get(e["lotId"], {}).get("block", -1) <= e["block"]:
+                        listed.pop(e["lotId"], None)
+            out["listings"] = list(listed.values())
+            bids = {e["bidId"]: dict(e, remaining=int(e["quantity"])) for e in analytics.rows(db, "lotmarket", "BidPlaced")}
+            for e in analytics.rows(db, "lotmarket", "BidFilled"):
+                if e["bidId"] in bids:
+                    bids[e["bidId"]]["remaining"] -= 1
+            for e in analytics.rows(db, "lotmarket", "BidCancelled"):
+                bids.pop(e["bidId"], None)
+            out["bids"] = [b for b in bids.values() if b["remaining"] > 0]
+            out["lotSales"] = list(analytics.rows(db, "lotmarket", "LotSold"))[::-1][:100]
+        return out
+
+    def profitability(self, q):
+        g = lambda k, d: float(q.get(k, [d])[0])
+        net = self.network()
+        f = self.mining.functions
+        cur = net["currentEpoch"] or 0
+        return analytics.profitability(g("hashrate_mhs", 47), g("power_w", 100), g("kwh_usd", 0.10), g("proof_usd", 0.0),
+                                       net["hashrateEstimate24"], f.epochReward(cur).call() / 1e18, self.cfg["epochLength"],
+                                       g("submissions_per_epoch", 4), 1_100_000, self.w3.eth.gas_price / 1e9, g("bnb_usd", 450))
+
+
+def make_handler(api: Api, assistant):
+    class Handler(SimpleHTTPRequestHandler):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, directory=str(WEB), **kw)
+
+        def _json(self, obj, status=200):
+            body = json.dumps(obj, default=str).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            u = urlparse(self.path)
+            q = parse_qs(u.query)
+            parts = [p for p in u.path.split("/") if p]
+            if not parts or parts[0] != "api":
+                return super().do_GET()
+            try:
+                lim = int(q.get("limit", [50])[0])
+                route = parts[1] if len(parts) > 1 else ""
+                if route == "config":
+                    return self._json(api.cfg)
+                if route == "network":
+                    return self._json(api.cached("network", 5, api.network))
+                if route == "epochs" and len(parts) == 3:
+                    return self._json({"epoch": int(parts[2]), "proofs": api.proofs(10_000, epoch=int(parts[2]))})
+                if route == "epochs":
+                    return self._json(api.cached(f"epochs{lim}", 10, lambda: api.epochs(lim)))
+                if route == "proofs":
+                    return self._json(api.proofs(lim, q.get("miner", [None])[0]))
+                if route == "miners" and len(parts) == 3:
+                    return self._json(api.miner(parts[2]))
+                if route == "miners":
+                    return self._json(api.cached(f"miners{lim}", 10, lambda: api.miners(lim)))
+                if route == "lots" and len(parts) == 3 and api.lots:
+                    return self._json(api.lot(int(parts[2])))
+                if route == "market":
+                    return self._json(api.cached("market", 5, api.market_view))
+                if route == "anomalies":
+                    with api.db() as db:
+                        return self._json(analytics.anomalies(db, api.cfg["epochLength"]))
+                if route == "profitability":
+                    return self._json(api.profitability(q))
+                return self._json({"error": "not found"}, 404)
+            except Exception as exc:
+                return self._json({"error": str(exc)[:300]}, 500)
+
+        def do_POST(self):
+            if urlparse(self.path).path != "/api/assist":
+                return self._json({"error": "not found"}, 404)
+            try:
+                n = min(int(self.headers.get("Content-Length", 0)), 20_000)
+                body = json.loads(self.rfile.read(n) or b"{}")
+                return self._json(assistant(body, api))
+            except Exception as exc:
+                return self._json({"error": str(exc)[:300]}, 500)
+
+        def do_OPTIONS(self):
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.end_headers()
+
+    return Handler
+
+
+def main() -> None:
+    from indexer.assistant import answer
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--rpc", required=True)
+    ap.add_argument("--system", required=True, type=Path)
+    ap.add_argument("--db", default=str(ROOT / "proofmint-index.db"))
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8080)
+    a = ap.parse_args()
+    api = Api(a.rpc, json.loads(a.system.read_text()), a.db)
+    srv = ThreadingHTTPServer((a.host, a.port), make_handler(api, answer))
+    print(f"ProofMint API + web on http://{a.host}:{a.port}", flush=True)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -45,8 +45,8 @@ Still owed before mainnet:
 |---|---|
 | Independent auditor (`reference/audit.py`) | Implemented. Re-derives proofs, challenges, claims, mints and lots (provenance, ownership, redemption, backing). Mutation-tested. Works from logs or receipts |
 | Pool server (`pool/`) | Implemented; end-to-end test on anvil (shares, rejections, on-chain proofs, Merkle payouts, claims) |
-| Indexer, public API, analytics, anomaly detection (`indexer/`) | **In progress**: code written, not yet tested or committed |
-| AI mining assistant | **In progress** (Claude API with rule-based fallback) |
+| Indexer, public API, analytics, anomaly detection (`indexer/`) | Implemented; 6 integration tests against real chain activity (every returned tx verified on-chain) |
+| AI mining assistant (`indexer/assistant.py`) | Implemented: Claude (`claude-opus-5-5`, server-side refusal fallback) when an API key is configured, rule-based otherwise; strips anything key-like from input; advisory only |
 | Web application | **Not started** |
 
 ## Parameters
