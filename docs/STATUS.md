@@ -21,11 +21,13 @@ together with an independent review of the miner and proof verification.
 | `Treasury.sol` (timelocked fee reserves) | Implemented | 2 tests | Not deployed |
 | `PoolPayout.sol` (non-custodial pool payouts) | Implemented | 2 tests, plus lots pull, plus pool end to end on anvil | Not deployed |
 
-Totals: 93 tests passing in 12 suites, plus 1 opt-in FFI differential suite.
+Totals: 105 tests passing in 19 suites, plus 1 opt-in FFI differential suite.
 
-Still owed before mainnet:
-- invariant suites for `ProofMarket`, `LotMarket` and `Treasury`;
-- external audit.
+Marketplace security: 7 invariants (ProofMarket escrow = open orders, token conservation, buy-escrow
+coverage; LotMarket escrowed lots = listings, bid escrow, conservation; Treasury reserve accounting) and 5
+reentrancy/hostile-contract tests.
+
+Still owed before mainnet: external audit.
 
 ## Mining software (`miner/`)
 
