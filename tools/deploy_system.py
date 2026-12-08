@@ -41,7 +41,12 @@ MIN_ORDER = 10**16               # 0.01 PROOF minimum order on the PROOF order b
 
 
 def artifact(name: str, file: str | None = None) -> dict:
-    return json.loads((OUT / f"{file or name}.sol/{name}.json").read_text())
+    """Foundry artifact; contracts built only under the via-IR profile are named <name>.via-ir.json."""
+    d = OUT / f"{file or name}.sol"
+    for candidate in (f"{name}.json", f"{name}.default.json", f"{name}.via-ir.json"):
+        if (d / candidate).exists():
+            return json.loads((d / candidate).read_text())
+    raise FileNotFoundError(f"no Foundry artifact for {name} in {d} (run forge build)")
 
 
 def send_deploy(w3: Web3, acct, name: str, args: list, file: str | None = None) -> tuple[str, dict]:
