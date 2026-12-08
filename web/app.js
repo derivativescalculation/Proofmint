@@ -259,6 +259,15 @@
         ${stat("Proofs", compact(n.proofCount), "verified on-chain")}
         ${n.lots ? stat("Lots outstanding", compact(n.lots.outstanding), `${tok(n.lots.backingHeld, 0)} ${sym()} backing`) : stat("Epoch length", dur(L))}
       </div></section>`;
+    const check = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12.5 10 17 19 7"/></svg>';
+    const verified = st.cfg.chainId === 56 ? `https://repo.sourcify.dev/56/${st.cfg.contracts.ProofMining}` : null;
+    h += `<div class="trust">
+      ${verified ? `<a href="${verified}" target="_blank" rel="noopener">${check}Source verified</a>` : ""}
+      <span>${check}Immutable, no admin keys</span>
+      <span>${check}Every proof verified on-chain</span>
+      <a href="https://github.com/derivativescalculation/Proofmint" target="_blank" rel="noopener">${check}Open source</a>
+      ${st.cfg.miningFeeBps ? `<span>${check}${st.cfg.miningFeeBps / 100}% mining fee, fixed in the contract</span>` : ""}
+    </div>`;
     h += `<div class="cols mt">
       ${panel("Epochs", table(["Epoch", ">Proofs", ">Miners", ">Hashrate"], epochs.map((e) =>
         [`<a href="#/epoch/${e.epoch}">${e.epoch.toLocaleString("en-US")}</a>`, e.proofs, e.miners, hs(e.hashrateEstimate)]), "No epochs yet"), '<a class="more" href="#/explorer">View all</a>')}
@@ -578,6 +587,17 @@ python -m proofminer --backend auto mine \\
       </div>`;
   }
 
+  async function risks() {
+    const li = (t, d) => `<div class="step"><b>·</b><div><h3>${t}</h3><p>${d}</p></div></div>`;
+    return `${head("Risks", "Read before you mine or trade")}
+      ${panel(null, `<div class="panel-b steps">
+        ${li("Smart contracts", "The contracts are immutable and have no admin keys, so nobody can change, pause or upgrade them. That includes fixing a bug. They are open source and source-verified, and they have been tested extensively. They have not had an external security audit.")}
+        ${li("Mining costs", "Mining uses electricity and pays BNB gas for every proof. Rewards depend on total network hashrate and are not guaranteed to cover costs.")}
+        ${li("Market value", `${sym()} has no guaranteed price. Marketplace prices are set by users.`)}
+        ${li("Your keys", "Connecting a wallet only shares your address, and every transaction asks you first. Never share your seed phrase or private key with anyone, including this site.")}
+      </div>`)}`;
+  }
+
   // ------------------------------------------------------------------------------------------- actions
   const actions = {
     connect,
@@ -689,7 +709,7 @@ python -m proofminer --backend auto mine \\
   // ------------------------------------------------------------------------------------------- router
   const routes = [
     [/^$/, overview], [/^explorer(?:\/(proofs|miners))?$/, explorer], [/^epoch\/(\d+)$/, epochPage], [/^miner\/(0x[0-9a-fA-F]{40})$/, minerPage],
-    [/^lot\/(\d+)$/, lotPage], [/^trade(?:\/(lots))?$/, trade], [/^portfolio$/, portfolio], [/^mine$/, mine],
+    [/^lot\/(\d+)$/, lotPage], [/^trade(?:\/(lots))?$/, trade], [/^portfolio$/, portfolio], [/^mine$/, mine], [/^risks$/, risks],
     [/^market$/, () => { location.hash = "#/trade"; return ""; }], [/^account$/, () => { location.hash = "#/portfolio"; return ""; }],
   ];
   let seq = 0;
@@ -813,7 +833,7 @@ python -m proofminer --backend auto mine \\
   (async () => {
     try {
       st.cfg = await api("config");
-      if (st.cfg.notice) $(".strip").textContent = st.cfg.notice;
+      if (st.cfg.notice) { $(".strip").textContent = st.cfg.notice; $(".strip").hidden = false; }
     } catch (e) {
       view.innerHTML = `<div class="panel center"><h1>API unavailable</h1><p>${esc(e.message)}</p></div>`;
       return;

@@ -198,7 +198,7 @@ def test_web_app_is_served_with_pinned_ethers(env):
     import hashlib
     import re
     html = urllib.request.urlopen(env["base"] + "/", timeout=30).read().decode()
-    assert "<title>ProofMint</title>" in html and "Unaudited pre-launch build" in html
+    assert "<title>ProofMint</title>" in html and "#/risks" in html
     sri = re.search(r'src="(vendor/ethers-[^"]+)"\s+integrity="sha384-([^"]+)"', html)
     assert sri, "ethers must be loaded from the vendored copy with an integrity hash"
     vendored = urllib.request.urlopen(f"{env['base']}/{sri.group(1)}", timeout=30).read()
