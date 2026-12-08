@@ -1,0 +1,150 @@
+'forge clean' running (wd: E:\PROOFMINT\contracts)
+'forge config --json' running
+'forge build --build-info --deny never --skip ./test/** ./script/** --force' running (wd: E:\PROOFMINT\contracts)
+
+Detector: divide-before-multiply
+LotMarket.sellToBid(uint256,uint256[],uint256,uint256) (src/LotMarket.sol#136-155) performs a multiplication on the result of a division:
+	- fee = uint256(b.price) * takerFeeBps / 10_000 (src/LotMarket.sol#141)
+	- IERC20(quote).safeTransfer(feeRecipient,fee * n) (src/LotMarket.sol#154)
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#divide-before-multiply
+
+Detector: incorrect-equality
+ProofMining._sync() (src/ProofMining.sol#252-273) uses a dangerous strict equality:
+	- current == last (src/ProofMining.sol#256-257)
+ProofMining._sync() (src/ProofMining.sol#252-273) uses a dangerous strict equality:
+	- current == last + 1 (src/ProofMining.sol#259)
+ProofMining.jobHeader(uint256,address,uint16) (src/ProofMining.sol#217-225) uses a dangerous strict equality:
+	- challenge == bytes32(0) (src/ProofMining.sol#224)
+ProofMining.pendingReward(uint256,address) (src/ProofMining.sol#227-232) uses a dangerous strict equality:
+	- total == 0 || claimed[epoch][account] (src/ProofMining.sol#231)
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#dangerous-strict-equalities
+
+Detector: uninitialized-local
+ProofMarket.buy(address,uint256[],uint256[],uint256,uint256).fees (src/ProofMarket.sol#140-141) is a local variable never initialized
+ProofMarket.sell(address,uint256[],uint256[],uint256,uint256).fees (src/ProofMarket.sol#160) is a local variable never initialized
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#uninitialized-local-variables
+
+Detector: unused-return
+ProofMarket._store(ProofMarket.Side,address,uint128,uint128,uint128,uint64) (src/ProofMarket.sol#215-230) ignores return value by _active.add(id) (src/ProofMarket.sol#226-227)
+ProofMarket._close(uint256,ProofMarket.Order,bool) (src/ProofMarket.sol#267-276) ignores return value by _active.remove(id) (src/ProofMarket.sol#267-268)
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#unused-return
+
+Detector: missing-zero-check
+PoolPayout.constructor(IERC20,address,uint16,IMiningLotsWithdraw).operator_ (src/PoolPayout.sol#56) lacks a zero-check on :
+		- operator = operator_ (src/PoolPayout.sol#58)
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#missing-zero-address-validation
+
+Detector: calls-loop
+LotMarket.sellToBid(uint256,uint256[],uint256,uint256) (src/LotMarket.sol#136-155) has external calls inside a loop: lots.transferFrom(msg.sender,bidder,lotIds[i]) (src/LotMarket.sol#149)
+ProofMining.claim(uint256,address) (src/ProofMining.sol#177-189) has external calls inside a loop: token.mint(account,amount) (src/ProofMining.sol#183-184)
+	Calls stack containing the loop:
+		ProofMining.claimMany(uint256[],address)
+ProofMining.claim(uint256,address) (src/ProofMining.sol#177-189) has external calls inside a loop: token.mint(address(lots),amount) (src/ProofMining.sol#186-187)
+	Calls stack containing the loop:
+		ProofMining.claimMany(uint256[],address)
+ProofMining.claim(uint256,address) (src/ProofMining.sol#177-189) has external calls inside a loop: lots.credit(account,amount,epoch) (src/ProofMining.sol#187-189)
+	Calls stack containing the loop:
+		ProofMining.claimMany(uint256[],address)
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation/#calls-inside-a-loop
+
+Detector: reentrancy-benign
+Reentrancy in LotMarket.list(uint256,address,uint128,uint64) (src/LotMarket.sol#82-88):
+	External calls:
+	- lots.transferFrom(msg.sender,address(this),lotId) (src/LotMarket.sol#85)
+	State variables written after the call(s):
+	- listings[lotId] = Listing(msg.sender,quote,price,expiry) (src/LotMarket.sol#86)
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#reentrancy-vulnerabilities-3
+
+Detector: reentrancy-events
+Reentrancy in ProofMining.claim(uint256,address) (src/ProofMining.sol#177-189):
+	External calls:
+	- token.mint(account,amount) (src/ProofMining.sol#183-184)
+	- token.mint(address(lots),amount) (src/ProofMining.sol#186-187)
+	- lots.credit(account,amount,epoch) (src/ProofMining.sol#187-189)
+	Event emitted after the call(s):
+	- Claimed(epoch,account,amount) (src/ProofMining.sol#189)
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#reentrancy-vulnerabilities-4
+
+Detector: timestamp
+LotMarket.list(uint256,address,uint128,uint64) (src/LotMarket.sol#82-88) uses timestamp for comparisons
+	Dangerous comparisons:
+	- price == 0 || (expiry != 0 && expiry <= block.timestamp) (src/LotMarket.sol#84)
+LotMarket.cancelListing(uint256) (src/LotMarket.sol#90-97) uses timestamp for comparisons
+	Dangerous comparisons:
+	- l.seller != msg.sender && (l.expiry == 0 || block.timestamp < l.expiry) (src/LotMarket.sol#93)
+LotMarket.buyListing(uint256,uint256,uint256) (src/LotMarket.sol#100-112) uses timestamp for comparisons
+	Dangerous comparisons:
+	- block.timestamp > deadline (src/LotMarket.sol#101)
+	- l.expiry != 0 && block.timestamp >= l.expiry (src/LotMarket.sol#104)
+LotMarket.placeBid(address,uint128,uint64,uint64) (src/LotMarket.sol#116-123) uses timestamp for comparisons
+	Dangerous comparisons:
+	- price == 0 || quantity == 0 || (expiry != 0 && expiry <= block.timestamp) (src/LotMarket.sol#118)
+LotMarket.cancelBid(uint256) (src/LotMarket.sol#125-133) uses timestamp for comparisons
+	Dangerous comparisons:
+	- b.bidder != msg.sender && (b.expiry == 0 || block.timestamp < b.expiry) (src/LotMarket.sol#128)
+LotMarket.sellToBid(uint256,uint256[],uint256,uint256) (src/LotMarket.sol#136-155) uses timestamp for comparisons
+	Dangerous comparisons:
+	- block.timestamp > deadline (src/LotMarket.sol#137)
+	- b.expiry != 0 && block.timestamp >= b.expiry (src/LotMarket.sol#139)
+ProofMining.constructor(ProofMining.Config) (src/ProofMining.sol#105-128) uses timestamp for comparisons
+	Dangerous comparisons:
+	- c.epochLength == 0 || c.halvingInterval == 0 || c.targetSubmissions == 0 || c.minDifficultyFloor == 0 || c.minDifficultyFloor > MAX_DIFFICULTY || c.initialEpochReward == 0 || c.tableSize < MIN_TABLE_SIZE || c.tableSize > MAX_TABLE_SIZE || (c.startTime != 0 && c.startTime < block.timestamp) || bytes(c.tokenName).length == 0 || bytes(c.tokenSymbol).length == 0 (src/ProofMining.sol#107-114)
+ProofMining.submit(uint256,address,uint16,uint64,uint256) (src/ProofMining.sol#141-167) uses timestamp for comparisons
+	Dangerous comparisons:
+	- block.timestamp >= epochEnd(epoch) + submissionGrace (src/ProofMining.sol#146-147)
+	- h >= type()(uint256).max / difficulty (src/ProofMining.sol#156)
+ProofMining.claim(uint256,address) (src/ProofMining.sol#177-189) uses timestamp for comparisons
+	Dangerous comparisons:
+	- block.timestamp < epochEnd(epoch) + submissionGrace (src/ProofMining.sol#178)
+ProofMining.currentEpoch() (src/ProofMining.sol#202-204) uses timestamp for comparisons
+	Dangerous comparisons:
+	- block.timestamp < genesis (src/ProofMining.sol#202-203)
+ProofMining.jobHeader(uint256,address,uint16) (src/ProofMining.sol#217-225) uses timestamp for comparisons
+	Dangerous comparisons:
+	- challenge == bytes32(0) (src/ProofMining.sol#224)
+ProofMining.pendingReward(uint256,address) (src/ProofMining.sol#227-232) uses timestamp for comparisons
+	Dangerous comparisons:
+	- total == 0 || claimed[epoch][account] (src/ProofMining.sol#231)
+ProofMining._sync() (src/ProofMining.sol#252-273) uses timestamp for comparisons
+	Dangerous comparisons:
+	- current == last (src/ProofMining.sol#256-257)
+	- current == last + 1 (src/ProofMining.sol#259)
+	- next < d / 2 (src/ProofMining.sol#263)
+	- next > d * 2 (src/ProofMining.sol#265)
+	- next < minDifficultyFloor (src/ProofMining.sol#269)
+	- next > MAX_DIFFICULTY (src/ProofMining.sol#270)
+	- idle >= 128 (src/ProofMining.sol#268-269)
+Treasury.execute(uint256) (src/Treasury.sol#105-113) uses timestamp for comparisons
+	Dangerous comparisons:
+	- block.timestamp < p.executableAt (src/Treasury.sol#108-109)
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#block-timestamp
+
+Detector: timestamp
+ProofMarket.closeExpired(uint256) (src/ProofMarket.sol#117-123) uses timestamp for comparisons
+	Dangerous comparisons:
+	- o.expiry == 0 || block.timestamp < o.expiry (src/ProofMarket.sol#121-122)
+ProofMarket.buy(address,uint256[],uint256[],uint256,uint256) (src/ProofMarket.sol#134-151) uses timestamp for comparisons
+	Dangerous comparisons:
+	- block.timestamp > deadline (src/ProofMarket.sol#138-139)
+ProofMarket.sell(address,uint256[],uint256[],uint256,uint256) (src/ProofMarket.sol#153-172) uses timestamp for comparisons
+	Dangerous comparisons:
+	- block.timestamp > deadline (src/ProofMarket.sol#158-160)
+ProofMarket._validate(address,uint128,uint128,uint64) (src/ProofMarket.sol#210-215) uses timestamp for comparisons
+	Dangerous comparisons:
+	- expiry != 0 && expiry <= block.timestamp (src/ProofMarket.sol#214)
+ProofMarket._fillable(uint256,ProofMarket.Order,ProofMarket.Side,address) (src/ProofMarket.sol#261-267) uses timestamp for comparisons
+	Dangerous comparisons:
+	- _active.contains(id) && o.side == side && o.quote == quote && o.maker != msg.sender && (o.expiry == 0 || block.timestamp < o.expiry) (src/ProofMarket.sol#262-267)
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#block-timestamp
+
+Detector: costly-loop
+MiningLots.redeem(uint256) (src/MiningLots.sol#113-121) has costly operations inside a loop:
+	- outstanding -= 1 (src/MiningLots.sol#117)
+	Calls stack containing the loop:
+		MiningLots.redeemMany(uint256[])
+MiningLots.redeem(uint256) (src/MiningLots.sol#113-121) has costly operations inside a loop:
+	- totalRedeemed += 1 (src/MiningLots.sol#118)
+	Calls stack containing the loop:
+		MiningLots.redeemMany(uint256[])
+Reference: https://github.com/crytic/slither/wiki/Detector-Documentation#costly-operations-inside-a-loop
+. analyzed (57 contracts with 102 detectors), 37 result(s) found

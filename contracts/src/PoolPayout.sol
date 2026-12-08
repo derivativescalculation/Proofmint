@@ -54,8 +54,10 @@ contract PoolPayout {
     error InsufficientUnallocated();
     error AlreadyClaimed();
     error InvalidProof();
+    error ZeroOperator();
 
     constructor(IERC20 token_, address operator_, uint16 feeBps_, IMiningLotsWithdraw lots_) {
+        if (operator_ == address(0)) revert ZeroOperator();
         token = token_;
         operator = operator_;
         feeBps = feeBps_;

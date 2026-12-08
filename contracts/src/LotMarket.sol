@@ -82,9 +82,9 @@ contract LotMarket is ReentrancyGuard {
     function list(uint256 lotId, address quote, uint128 price, uint64 expiry) external nonReentrant {
         if (!isQuoteToken[quote]) revert UnsupportedQuote();
         if (price == 0 || (expiry != 0 && expiry <= block.timestamp)) revert InvalidPrice();
-        lots.transferFrom(msg.sender, address(this), lotId); // reverts unless the caller owns or may move it
-        listings[lotId] = Listing(msg.sender, quote, price, expiry);
+        listings[lotId] = Listing(msg.sender, quote, price, expiry); // effects before the external call
         emit Listed(lotId, msg.sender, quote, price, expiry);
+        lots.transferFrom(msg.sender, address(this), lotId); // reverts (undoing the listing) unless the caller owns or may move it
     }
 
     function cancelListing(uint256 lotId) external nonReentrant {

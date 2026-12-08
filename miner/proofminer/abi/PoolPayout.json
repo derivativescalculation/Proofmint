@@ -369,5 +369,10 @@
     "internalType": "address"
    }
   ]
+ },
+ {
+  "type": "error",
+  "name": "ZeroOperator",
+  "inputs": []
  }
 ]

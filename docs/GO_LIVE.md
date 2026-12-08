@@ -20,8 +20,8 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 | A6 | Bounded BSC mainnet test run (tPROOF): 31 proofs, replay/duplicate tests, audit OK | Dev | ✅ |
 | A7 | Marketplace invariant suites: ProofMarket escrow conservation, LotMarket escrow/ownership, Treasury reserve accounting | Dev | ✅ (7 invariants, non-vacuous baselines) |
 | A8 | Hostile-token and reentrancy tests for markets (fee-on-transfer and callback tokens are rejected by the whitelist; ERC-721 receiver reentrancy) | Dev | ✅ (5 tests) |
-| A9 | Static analysis (Slither) and coverage report; fix or document every finding | Dev | ⬜ |
-| A10 | Gas snapshot for every user action (submit, claim, issue, redeem, withdraw, list, buy, bid, sell) | Dev | ⬜ |
+| A9 | Static analysis (Slither) and coverage report; fix or document every finding | Dev | ✅ (no High; 2 fixed, 35 triaged; docs/STATIC_ANALYSIS.md) |
+| A10 | Gas snapshot for every user action (submit, claim, issue, redeem, withdraw, list, buy, bid, sell) | Dev | ✅ (docs/GAS.md) |
 | A11 | Full-system rehearsal on a local BSC mainnet fork with the exact launch configuration: deploy → mine (GPU) → claim → lots → marketplace → pool → indexer/API/web → audit | Dev | ⬜ |
 | A12 | Final lot size (fixed PROOF amount; 10 PROOF is a placeholder) | **Owner** | ⬜ |
 
