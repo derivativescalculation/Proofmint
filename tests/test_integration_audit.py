@@ -57,11 +57,15 @@ def chain(tmp_path_factory):
         proc.terminate()
 
 
+SENT: list[tuple[str, str]] = []  # (kind, tx hash) of every scenario transaction
+
+
 def _send(w3, acct, fn, gas=1_500_000):
     tx = fn.build_transaction({"from": acct.address, "nonce": w3.eth.get_transaction_count(acct.address),
                                "gas": gas, "gasPrice": w3.eth.gas_price, "chainId": w3.eth.chain_id})
     rcpt = w3.eth.wait_for_transaction_receipt(w3.eth.send_raw_transaction(acct.sign_transaction(tx).raw_transaction))
     assert rcpt["status"] == 1
+    SENT.append((fn.fn_name, "0x" + bytes(rcpt["transactionHash"]).hex().removeprefix("0x")))
     return rcpt
 
 
@@ -170,3 +174,28 @@ def test_contract_rejects_tampering_on_chain(chain):
                  (current + 5, ALICE, 0, 1, 1)):       # unopened epoch
         with pytest.raises(Exception):
             m.functions.submit(*args).call({"from": acct.address})
+
+
+def _txfile(tmp_path, skip_kind=None):
+    f = tmp_path / "txs.jsonl"
+    skipped = False
+    with open(f, "w") as fh:
+        for kind, h in SENT:
+            if kind == skip_kind and not skipped:
+                skipped = True
+                continue
+            fh.write(json.dumps({"kind": kind, "tx": h}) + chr(10))
+    return str(f)
+
+
+def test_receipt_based_audit_passes_with_all_transactions(chain, monkeypatch, tmp_path):
+    assert _run_audit(chain, "--tx-files", _txfile(tmp_path), "--js", monkeypatch=monkeypatch) == 0
+
+
+def test_receipt_based_audit_detects_a_missing_proof(chain, monkeypatch, tmp_path):
+    # Withholding one submit receipt must break the proofCount / epoch-submission completeness proof.
+    assert _run_audit(chain, "--tx-files", _txfile(tmp_path, skip_kind="submit"), monkeypatch=monkeypatch) == 1
+
+
+def test_receipt_based_audit_detects_a_missing_claim(chain, monkeypatch, tmp_path):
+    assert _run_audit(chain, "--tx-files", _txfile(tmp_path, skip_kind="claim"), monkeypatch=monkeypatch) == 1

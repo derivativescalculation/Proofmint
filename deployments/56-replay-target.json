@@ -1,0 +1,27 @@
+{
+  "chainId": 56,
+  "preset": "mainnet-test",
+  "ProofMining": "0x43b610C1919Bc69D81ab87850545D0de22ee4450",
+  "ProofToken": "0x7DCd88B7822E18DE4B0E02a8030a8bA62337FF3c",
+  "deployer": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6",
+  "txHash": "0x9fabea9071d65c0c6b8e729fdf7a5190785039098df38fef838f9dd71cab75c6",
+  "block": 138125998,
+  "gasUsed": 2925546,
+  "genesis": 1796723683,
+  "config": {
+    "epochLength": "300",
+    "submissionGrace": "90",
+    "tableSize": "67108864",
+    "initialEpochReward": "1000000000000000000",
+    "halvingInterval": "1",
+    "minDifficultyFloor": "67108864",
+    "targetSubmissions": "50",
+    "startTime": "1796723683",
+    "tokenName": "ProofMint Test",
+    "tokenSymbol": "tPROOF"
+  },
+  "deployedAt": "2026-12-08T09:51:38Z",
+  "gitHead": "17ad75d13b8dc65d1137d6ffda4fd163135ac555",
+  "contractsCommit": "17ad75d",
+  "role": "replay-target deployment (identical config, used only to prove proofs cannot be replayed across deployments)"
+}

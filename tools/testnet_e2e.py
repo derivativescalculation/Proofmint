@@ -39,13 +39,14 @@ from reference.protocol import check, job_header, target  # noqa: E402
 
 NETWORKS = {
     "mainnet": dict(chain_id=56, genesis="0x0d21840abff46b96c84b2ac9e10e4f5cdaeb5693cb665db62a2f3b02d2d57b5b",
-                    rpc="https://bsc-dataseed.bnbchain.org", rpc_logs="https://1rpc.io/bnb", log_step=50,
+                    rpc="https://bsc-dataseed.bnbchain.org", rpc_logs="https://bsc-mainnet.gateway.tatum.io,https://1rpc.io/bnb", log_step=25,
                     fork_rpc="https://bsc-dataseed.bnbchain.org", preset="mainnet-test", min_balance=Web3.to_wei(0.004, "ether"), expected_symbol="tPROOF"),
     "testnet": dict(chain_id=97, genesis="0x6d3c66c5357ec91d5c43af47e234a939b22557cbb552dc45bebbceeed90fbe34",
                     rpc="https://data-seed-prebsc-1-s1.bnbchain.org:8545", rpc_logs="https://bsc-testnet-rpc.publicnode.com",
                     log_step=2000, fork_rpc="https://bsc-testnet-rpc.publicnode.com", preset="testnet-e2e", min_balance=Web3.to_wei(0.01, "ether"), expected_symbol="PROOF"),
 }
 ABI = ROOT / "miner/proofminer/abi"
+ZERO_ADDR = "0x0000000000000000000000000000000000000000"
 CHAIN_ID = GENESIS_HASH = RPC = RPC_LOGS = PRESET = MIN_BALANCE = EXPECTED_SYMBOL = None
 DEP_A = DEP_B = TXLOG = RESULTS = None
 DEPLOYED_COMMIT = None
@@ -128,7 +129,7 @@ def preflight(require_funds: bool = True) -> tuple[Web3, object]:
 
     acct = account()
     seen = []
-    for url in (RPC, RPC_LOGS):
+    for url in (RPC, *RPC_LOGS.split(",")):
         w3 = w3_for(url)
         cid = w3.eth.chain_id
         gen = h(w3.eth.get_block(0)["hash"])
@@ -345,15 +346,20 @@ LOCAL_GAS = {"submit (first in epoch)": (1_089_533, 1_123_733), "submit (repeat)
 
 
 def cmd_verify(args) -> None:
-    w3 = w3_for(RPC_LOGS)
+    from reference.audit import Report, check_completeness, events_from_receipts
+    w3 = w3_for(RPC)
     a = json.loads(DEP_A.read_text())
     abi = json.loads((ABI / "ProofMining.json").read_text())
     m = w3.eth.contract(a["ProofMining"], abi=abi)
     tok = w3.eth.contract(a["ProofToken"], abi=json.loads((ABI / "ProofToken.json").read_text()))
-    head = w3.eth.block_number
-    logs = lambda ev: [x for lo in range(a["block"], head + 1, LOG_STEP)
-                       for x in ev.get_logs(from_block=lo, to_block=min(lo + LOG_STEP - 1, head))]
-    proofs, claims = logs(m.events.ProofInscribed), logs(m.events.Claimed)
+    # Public BSC endpoints cannot serve this deployment's log history (rate limits, 25-block windows,
+    # "only the latest 250 blocks"), so events come from the receipts of every recorded transaction and
+    # completeness is proven against on-chain counters.
+    found, ntx = events_from_receipts(w3, m, tok, [TXLOG, ROOT / f"deployments/{CHAIN_ID}-proofs.jsonl"])
+    proofs, claims, opened = found["ProofInscribed"], found["Claimed"], found["EpochOpened"]
+    rep = Report()
+    check_completeness(rep, m, tok, opened, proofs, claims, [t for t in found["Transfer"] if t.args["from"] == ZERO_ADDR])
+    gate(not rep.errors, f"event set complete ({ntx} receipts; proofCount, epochs and supply match)", f"incomplete events: {rep.errors}")
     work, total = defaultdict(int), defaultdict(int)
     for p in proofs:
         tip = p.args.difficulty * p.args.tipBps // 10_000
@@ -361,11 +367,12 @@ def cmd_verify(args) -> None:
         work[(p.args.epoch, p.args.submitter)] += tip
         total[p.args.epoch] += p.args.difficulty
     R, H = int(a["config"]["initialEpochReward"]), int(a["config"]["halvingInterval"])
+    sym = tok.functions.symbol().call()
     expected, report = defaultdict(int), {"epochs": {}, "accounts": {}}
     for c in claims:
         e, acct = c.args.epoch, c.args.account
         exp = (R >> (e // H)) * work[(e, acct)] // total[e]
-        gate(exp == c.args.amount, f"claim epoch {e} {acct[:10]}..: {Web3.from_wei(exp, 'ether')} PROOF as computed",
+        gate(exp == c.args.amount, f"claim epoch {e} {acct[:10]}..: {Web3.from_wei(exp, 'ether')} {sym} as computed",
              f"claim epoch {e} {acct}: paid {c.args.amount}, independent computation {exp}")
         expected[acct] += exp
     for e in sorted(total):
@@ -373,7 +380,7 @@ def cmd_verify(args) -> None:
                                "difficulties": sorted({str(p.args.difficulty) for p in proofs if p.args.epoch == e})}
     for acct, exp in expected.items():
         bal = tok.functions.balanceOf(acct).call()
-        gate(bal == exp, f"{acct} balance {Web3.from_wei(bal, 'ether')} PROOF equals sum of its computed rewards",
+        gate(bal == exp, f"{acct} balance {Web3.from_wei(bal, 'ether')} {sym} equals sum of its computed rewards",
              f"{acct}: balance {bal} != computed {exp}")
         report["accounts"][acct] = str(bal)
     gate(tok.functions.totalSupply().call() == sum(expected.values()), "total supply equals the sum of all claims",
@@ -387,7 +394,7 @@ def cmd_verify(args) -> None:
         key = (p.args.epoch, p.args.beneficiary)
         gas["submit (first in epoch)" if key not in first_seen else "submit (repeat)"].append(rc["gasUsed"])
         first_seen.add(key)
-    for ev in logs(m.events.EpochOpened):
+    for ev in opened:
         gas["openEpoch"].append(w3.eth.get_transaction_receipt(ev.transactionHash)["gasUsed"])
     for c in {c.transactionHash for c in claims}:
         gas["claimMany"].append(w3.eth.get_transaction_receipt(c)["gasUsed"])
@@ -395,7 +402,7 @@ def cmd_verify(args) -> None:
     report["gas"] = {k: {"testnet_min": min(v), "testnet_max": max(v), "count": len(v),
                          "local_min": LOCAL_GAS[k][0], "local_max": LOCAL_GAS[k][1]} for k, v in gas.items() if v}
     for k, v in report["gas"].items():
-        print(f"  gas {k:<24} testnet {v['testnet_min']:>9,} - {v['testnet_max']:>9,} (n={v['count']})   "
+        print(f"  gas {k:<24} chain {v['testnet_min']:>9,} - {v['testnet_max']:>9,} (n={v['count']})   "
               f"local {v['local_min']:>9,} - {v['local_max']:>9,}")
     prev = json.loads(RESULTS.read_text()) if RESULTS.exists() else {}
     prev["verify"] = report

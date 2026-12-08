@@ -1,7 +1,8 @@
 # BNB Smart Chain Testnet — Deployment and End-to-End Runbook (Step 2)
 
-Status: **ready, waiting for a funded testnet deployer key.** Results go in the "Results" section below
-after the run.
+Status: **not run.** On 2026-12-08 the owner chose a bounded mainnet test run with a worthless test token
+instead of testnet. Results are in [MAINNET_TEST.md](MAINNET_TEST.md). This runbook remains valid for chain 97
+(`tools/testnet_e2e.py --network testnet ...`).
 
 ## 0. Secrets
 

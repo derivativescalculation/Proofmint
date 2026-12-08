@@ -28,6 +28,7 @@ import argparse
 import json
 import subprocess
 import sys
+import time
 from collections import defaultdict
 from pathlib import Path
 
@@ -57,14 +58,80 @@ class Report:
             print("  FAIL:", msg)
 
 
-def get_logs(event, start: int, end: int, step: int):
+def get_logs(event, start: int, end: int, step: int, retries: int = 6):
+    """eth_getLogs in block windows. `event` may be a list of the same event bound to several endpoints;
+    a window that keeps failing on one endpoint is retried on the next. Public BSC log endpoints change
+    their limits ("exceed maximum block range 25", "only the latest 250 blocks") and rate-limit
+    (-32005 "limit exceeded", HTTP 429, "Remote Error"). Range errors shrink the window; transient errors
+    back off. A window is never skipped: if every endpoint fails, this raises."""
+    events = event if isinstance(event, list) else [event]
     out = []
     lo = start
     while lo <= end:
         hi = min(lo + step - 1, end)
-        out.extend(event.get_logs(from_block=lo, to_block=hi))
+        got, errors = None, []
+        for ev in events:
+            for attempt in range(retries):
+                try:
+                    got = ev.get_logs(from_block=lo, to_block=hi)
+                    break
+                except Exception as exc:
+                    msg = str(exc).lower()
+                    if "maximum block range" in msg and step > 1:
+                        step = max(1, step // 2)
+                        hi = min(lo + step - 1, end)
+                        continue
+                    errors.append(msg[:80])
+                    if not any(k in msg for k in ("limit", "429", "too many", "timed out", "remote error", "timeout")):
+                        break  # not transient on this endpoint: try the next one
+                    time.sleep(min(2 ** attempt, 20))
+            if got is not None:
+                break
+        if got is None:
+            raise RuntimeError(f"eth_getLogs failed for blocks {lo}-{hi} on every endpoint: {errors[-3:]}")
+        out.extend(got)
         lo = hi + 1
     return out
+
+
+def events_from_receipts(w3, mining, token, tx_files: list[Path]):
+    """Collects this deployment's events from the receipts of known transactions (no eth_getLogs).
+    Completeness is proven separately against on-chain counters (see `check_completeness`)."""
+    from web3.logs import DISCARD
+
+    hashes = []
+    for f in tx_files:
+        for line in f.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                h = json.loads(line).get("tx")
+                if h and h not in hashes:
+                    hashes.append(h)
+    found = {"EpochOpened": [], "ProofInscribed": [], "Claimed": [], "Transfer": []}
+    for h in hashes:
+        rc = w3.eth.get_transaction_receipt(h)
+        for name in ("EpochOpened", "ProofInscribed", "Claimed"):
+            found[name] += [e for e in getattr(mining.events, name)().process_receipt(rc, errors=DISCARD)
+                            if e.address == mining.address]
+        found["Transfer"] += [e for e in token.events.Transfer().process_receipt(rc, errors=DISCARD)
+                              if e.address == token.address]
+    return found, len(hashes)
+
+
+def check_completeness(r, mining, token, opened, proofs, claims, mints) -> None:
+    """Proves no event was missed, using contract state: proofs are numbered 1..proofCount, every epoch
+    with a challenge has an EpochOpened event, epoch totals match, and supply equals the sum of mints."""
+    f = mining.functions
+    r.ok(f.proofCount().call() == len(proofs), f"proofCount {f.proofCount().call()} != {len(proofs)} ProofInscribed events found")
+    seen_epochs = {e.args.epoch for e in opened}
+    last = f.lastOpenedEpoch().call()
+    for e in range(0, last + 1):
+        st = f.epochState(e).call()
+        r.ok((st[0] != bytes(32)) == (e in seen_epochs), f"epoch {e}: opened on chain but its EpochOpened event is missing (or vice versa)")
+        n = sum(1 for p in proofs if p.args.epoch == e)
+        r.ok(st[3] == n, f"epoch {e}: {st[3]} submissions on chain, {n} ProofInscribed events found")
+    supply = token.functions.totalSupply().call()
+    r.ok(supply == sum(c.args.amount for c in claims) == sum(t.args.value for t in mints),
+         "supply, Claimed events and mint Transfers disagree: an event is missing")
 
 
 def js_hits(queries: list[dict]) -> list[int]:
@@ -81,7 +148,11 @@ def main() -> None:
     p.add_argument("--from-block", type=int, default=None, help="defaults to the deployment block when --deployment is given")
     p.add_argument("--deployment", type=Path, help="deployment record to compare the configuration against")
     p.add_argument("--log-step", type=int, default=5000, help="eth_getLogs block range per request")
+    p.add_argument("--logs-rpc", help="comma-separated endpoints for eth_getLogs, tried in order per window "
+                                      "(BSC mainnet: https://bsc-mainnet.gateway.tatum.io,https://1rpc.io/bnb)")
     p.add_argument("--js", action="store_true", help="also recompute every hit with the independent JS implementation")
+    p.add_argument("--tx-files", help="comma-separated JSON-lines files with 'tx' hashes: read events from those "
+                                      "receipts instead of eth_getLogs, then prove completeness against contract state")
     args = p.parse_args()
 
     w3 = Web3(Web3.HTTPProvider(args.rpc, request_kwargs={"timeout": 60}))
@@ -89,6 +160,18 @@ def main() -> None:
     addr = Web3.to_checksum_address(args.contract)
     m = w3.eth.contract(addr, abi=json.loads((ABI / "ProofMining.json").read_text()))
     tok = w3.eth.contract(m.functions.token().call(), abi=json.loads((ABI / "ProofToken.json").read_text()))
+    if args.logs_rpc:
+        ml, tokl = [], []
+        for url in args.logs_rpc.split(","):
+            wl = Web3(Web3.HTTPProvider(url, request_kwargs={"timeout": 60}))
+            wl.middleware_onion.inject(ExtraDataToPOAMiddleware, layer=0)
+            if wl.eth.chain_id != w3.eth.chain_id:
+                sys.exit(f"--logs-rpc {url} is on a different chain")
+            ml.append(wl.eth.contract(addr, abi=m.abi))
+            tokl.append(wl.eth.contract(tok.address, abi=tok.abi))
+    else:
+        ml, tokl = [m], [tok]
+    ev = lambda contracts, name: [getattr(c.events, name) for c in contracts]
     chain_id = w3.eth.chain_id
     f = m.functions
     cfg = dict(
@@ -127,10 +210,17 @@ def main() -> None:
         return 0 if k >= 256 else cfg["initialEpochReward"] >> k
 
     # -- events, merged in chain order -------------------------------------------------------------
-    opened = get_logs(m.events.EpochOpened, start, head, args.log_step)
-    proofs = get_logs(m.events.ProofInscribed, start, head, args.log_step)
-    claims = get_logs(m.events.Claimed, start, head, args.log_step)
-    mints = [t for t in get_logs(tok.events.Transfer, start, head, args.log_step) if t.args["from"] == ZERO]
+    if args.tx_files:
+        found, ntx = events_from_receipts(w3, m, tok, [Path(x) for x in args.tx_files.split(",")])
+        opened, proofs, claims = found["EpochOpened"], found["ProofInscribed"], found["Claimed"]
+        mints = [t for t in found["Transfer"] if t.args["from"] == ZERO]
+        print(f"  events read from {ntx} transaction receipts (no eth_getLogs)")
+    else:
+        opened = get_logs(ev(ml, "EpochOpened"), start, head, args.log_step)
+        proofs = get_logs(ev(ml, "ProofInscribed"), start, head, args.log_step)
+        claims = get_logs(ev(ml, "Claimed"), start, head, args.log_step)
+        mints = [t for t in get_logs(ev(tokl, "Transfer"), start, head, args.log_step) if t.args["from"] == ZERO]
+    check_completeness(r, m, tok, opened, proofs, claims, mints)
     stream = sorted(opened + proofs, key=lambda e: (e.blockNumber, e.logIndex))
 
     blocks: dict[int, dict] = {}
@@ -237,7 +327,7 @@ def main() -> None:
     r.ok(supply == minted and supply <= cap, f"total supply {supply} vs mints {minted}, cap {cap}")
 
     print(f"audited {len(opened)} epochs opened, {len(proofs)} proofs, {len(claims)} claims; "
-          f"supply {Web3.from_wei(supply, 'ether')} PROOF of cap {Web3.from_wei(cap, 'ether')}; {r.checks} checks")
+          f"supply {Web3.from_wei(supply, 'ether')} {tok.functions.symbol().call()} of cap {Web3.from_wei(cap, 'ether')}; {r.checks} checks")
     print("RESULT:", "OK - every proof, challenge, claim and mint independently re-derived" if not r.errors else f"{len(r.errors)} ERRORS")
     sys.exit(1 if r.errors else 0)
 

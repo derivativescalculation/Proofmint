@@ -10,7 +10,7 @@ nodes (`tools/mainnet_readonly_checks.py`, output in `deployments/56-readonly.js
 | Decision | Recommendation |
 |---|---|
 | **Plan A** — mainnet infrastructure testing without deployment | **GO** (executed; all checks passed) |
-| **Plan B** — mainnet deployment of the labelled *test* token (tPROOF, cap 2 tPROOF, worthless) with a 0.01 BNB spend cap | **GO** after your explicit confirmation |
+| **Plan B** — mainnet deployment of the labelled *test* token (tPROOF, cap 2 tPROOF, worthless) with a 0.01 BNB spend cap | **EXECUTED and PASSED** (owner's go). Record: [MAINNET_TEST.md](MAINNET_TEST.md); spend 0.00206 BNB |
 | **Real $PROOF launch** on mainnet | **NO-GO**: tokenomics are not final, the contracts are not externally audited, and the contracts are immutable |
 
 ## 1. Tests that can run against mainnet without deploying
@@ -134,7 +134,7 @@ cannot verify source code on BscScan (it needs an API key, or Sourcify).
    then claim and run the independent audit. See §9.
 3. Deploy-tool interlock tests against a local chain id 56 stand-in. **Passed.**
 
-## Plan B — Mainnet deployment with explicitly limited exposure (not executed; awaiting your go)
+## Plan B — Mainnet deployment with explicitly limited exposure (executed; see MAINNET_TEST.md)
 
 **Hard limits:** preset `mainnet-test` only (tPROOF, cap 2 tPROOF); total spend ≤ 0.01 BNB (script cap);
 gas price ≤ 1 gwei; no liquidity, no sale, no marketplace; no other contracts.

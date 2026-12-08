@@ -1,0 +1,160 @@
+{
+  "beneficiary": "0xdadc20E249c8b0FA909e92f2D1bb450bf1171CFd",
+  "proof": {
+    "epoch": 1,
+    "nonce": "50350163896097319",
+    "difficulty": "67108864",
+    "hit": "0x440bf6d8c8c3f2d3730fa7ee86ae75a20fbd0e85e770535be4fd51874",
+    "header": "0x8516b885cd965f5618980b693084db76d53a7b7fe2f6bb1ab3c42781aeedaaa9"
+  },
+  "crossChain": {
+    "56": {
+      "simulated": "no revert",
+      "status": 1,
+      "gasUsed": 1123697
+    },
+    "31337": {
+      "simulated": "InsufficientWork",
+      "status": 0,
+      "gasUsed": 1008699
+    }
+  },
+  "crossDeployment": {
+    "kind": "replay-to-B",
+    "tx": "0x1ce0ce4898a74e6e6f435e32904f64085193c8e79a61e9e592229f95ac89fa7f",
+    "block": 138127283,
+    "gasUsed": 1008699,
+    "status": 0,
+    "expectedRevert": "InsufficientWork",
+    "reason": "InsufficientWork"
+  },
+  "accepted": {
+    "kind": "submit-withheld-A",
+    "tx": "0x52476ee291963386b11242f802438ed3b9f6e77e5651134f80d9c003610db708",
+    "block": 138127289,
+    "gasUsed": 1123697,
+    "status": 1
+  },
+  "duplicate": {
+    "kind": "duplicate-to-A",
+    "tx": "0x6bf946c6d05b0cda3c629c76b9dbbdb7660e60be0b415fd156b5c7d3ebb724ee",
+    "block": 138127301,
+    "gasUsed": 34617,
+    "status": 0,
+    "expectedRevert": "DuplicateSolution",
+    "reason": "DuplicateSolution"
+  },
+  "duplicateLowerDifficulty": "DuplicateSolution",
+  "verify": {
+    "epochs": {
+      "1": {
+        "proofs": 1,
+        "totalWork": "67108864",
+        "difficulties": [
+          "67108864"
+        ]
+      },
+      "8": {
+        "proofs": 3,
+        "totalWork": "10591525049",
+        "difficulties": [
+          "3527338322",
+          "3529479696",
+          "3534707031"
+        ]
+      },
+      "9": {
+        "proofs": 2,
+        "totalWork": "7063084605",
+        "difficulties": [
+          "3530900355",
+          "3532184250"
+        ]
+      },
+      "10": {
+        "proofs": 8,
+        "totalWork": "9415639769",
+        "difficulties": [
+          "1175128339",
+          "1176243301",
+          "1176287885",
+          "1176608097",
+          "1177241035",
+          "1177254959",
+          "1178287334",
+          "1178588819"
+        ]
+      },
+      "11": {
+        "proofs": 12,
+        "totalWork": "14118288500",
+        "difficulties": [
+          "1172951438",
+          "1175373255",
+          "1175749148",
+          "1176075594",
+          "1176082697",
+          "1176238163",
+          "1176387912",
+          "1177203396",
+          "1177277192",
+          "1177347133",
+          "1178763253",
+          "1178839319"
+        ]
+      },
+      "12": {
+        "proofs": 5,
+        "totalWork": "5886862112",
+        "difficulties": [
+          "1175956485",
+          "1176419664",
+          "1176604885",
+          "1178723760",
+          "1179157318"
+        ]
+      }
+    },
+    "accounts": {
+      "0xdadc20E249c8b0FA909e92f2D1bb450bf1171CFd": "505737342534041941",
+      "0xe7a8D2441bD3EECD58002907623528bE4a58AD9a": "1831016840958056"
+    },
+    "gas": {
+      "submit (first in epoch)": {
+        "testnet_min": 1055333,
+        "testnet_max": 1123697,
+        "count": 9,
+        "local_min": 1089533,
+        "local_max": 1123733
+      },
+      "submit (repeat)": {
+        "testnet_min": 1038221,
+        "testnet_max": 1093877,
+        "count": 22,
+        "local_min": 1038233,
+        "local_max": 1055345
+      },
+      "openEpoch": {
+        "testnet_min": 89424,
+        "testnet_max": 1093877,
+        "count": 13,
+        "local_min": 99872,
+        "local_max": 106524
+      },
+      "claimMany": {
+        "testnet_min": 185301,
+        "testnet_max": 235855,
+        "count": 2,
+        "local_min": 118417,
+        "local_max": 135517
+      },
+      "deploy": {
+        "testnet_min": 2925546,
+        "testnet_max": 2925546,
+        "count": 1,
+        "local_min": 2913259,
+        "local_max": 2913259
+      }
+    }
+  }
+}

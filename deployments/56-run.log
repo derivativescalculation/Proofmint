@@ -1,0 +1,130 @@
+=== phase submissions-per-epoch=4 (spent so far 0.00042154485000001074 BNB) ===
+04:02:03 ProofMint miner | NVIDIA GeForce GTX 1660 SUPER | chain 56 | contract 0xe3D5f4B84df086eC0f8ebd9252AD7Bb6f71A1DD0 | job tag 'finalized'
+04:02:03 beneficiaries 0xdadc20E249c8b0FA909e92f2D1bb450bf1171CFd, 0xe7a8D2441bD3EECD58002907623528bE4a58AD9a | submitter 0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6 | N=67,108,864 | epoch 300s + grace 90s
+04:02:05 memory pre-flight: table 2.00 GiB
+04:02:05   host RAM available 2.91 GiB of 15.86 GiB; commit available 7.52 GiB of 38.69 GiB
+04:02:05   GPU VRAM free 5.28 GiB of 6.00 GiB
+04:02:05   result: OK
+04:02:37 epoch 1: challenge a7ecafae58ac1e72... min difficulty 67,108,864
+04:02:40   building table: 3.63s
+04:02:41  46.73 MH/s | epoch 1 d=3,494,463,150 | found 0 accepted 0 rejected 0 stale 0 | 54C 94W fan 53% VRAM 2847/6144 MiB
+04:03:52 epoch 2 has started; opening it on-chain
+04:04:22 epoch 2: challenge cbba15748e747442... min difficulty 67,108,864
+04:04:25   building table: 3.53s
+04:04:53  35.70 MH/s | epoch 2 d=2,975,886,867 | found 0 accepted 0 rejected 0 stale 0 | 45C 19W fan 51% VRAM 2847/6144 MiB
+04:07:08  25.17 MH/s | epoch 2 d=2,004,665,261 | found 0 accepted 0 rejected 0 stale 0 | 48C 19W fan 0% VRAM 2847/6144 MiB
+04:09:06 epoch 3 has started; opening it on-chain
+04:09:33 epoch 3: challenge 5cbd10402ab2214b... min difficulty 67,108,864
+04:09:37   building table: 3.61s
+04:09:37  27.56 MH/s | epoch 3 d=1,696,950,598 | found 0 accepted 0 rejected 0 stale 0 | 58C 122W fan 60% VRAM 2847/6144 MiB
+04:11:46  22.05 MH/s | epoch 3 d=1,727,714,334 | found 0 accepted 0 rejected 0 stale 0 | 44C 19W fan 0% VRAM 2847/6144 MiB
+04:13:55  21.71 MH/s | epoch 3 d=1,638,352,851 | found 0 accepted 0 rejected 0 stale 0 | 49C 19W fan 0% VRAM 2847/6144 MiB
+04:14:02 epoch 4 has started; opening it on-chain
+04:14:26 epoch 4: challenge 43ea048abd92f27b... min difficulty 67,108,864
+04:14:29   building table: 3.50s
+04:14:29 duration reached; waiting for queued submissions
+=== phase submissions-per-epoch=12 (spent so far 0.00043495845000000866 BNB) ===
+04:14:45 ProofMint miner | NVIDIA GeForce GTX 1660 SUPER | chain 56 | contract 0xe3D5f4B84df086eC0f8ebd9252AD7Bb6f71A1DD0 | job tag 'finalized'
+04:14:45 beneficiaries 0xdadc20E249c8b0FA909e92f2D1bb450bf1171CFd, 0xe7a8D2441bD3EECD58002907623528bE4a58AD9a | submitter 0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6 | N=67,108,864 | epoch 300s + grace 90s
+04:14:46 memory pre-flight: table 2.00 GiB
+04:14:46   host RAM available 2.83 GiB of 15.86 GiB; commit available 7.41 GiB of 38.69 GiB
+04:14:46   GPU VRAM free 5.28 GiB of 6.00 GiB
+04:14:46   result: OK
+04:15:20 epoch 4: challenge 43ea048abd92f27b... min difficulty 67,108,864
+04:15:23   building table: 3.67s
+04:15:24  46.72 MH/s | epoch 4 d=1,164,730,475 | found 0 accepted 0 rejected 0 stale 0 | 55C 94W fan 55% VRAM 2847/6144 MiB
+04:17:35  30.27 MH/s | epoch 4 d=817,795,493 | found 0 accepted 0 rejected 0 stale 0 | 45C 19W fan 0% VRAM 2847/6144 MiB
+04:19:22 epoch 5 has started; opening it on-chain
+04:19:49 epoch 5: challenge e7209bbc7207bdfd... min difficulty 67,108,864
+04:19:53   building table: 3.58s
+04:19:53  28.62 MH/s | epoch 5 d=602,709,998 | found 0 accepted 0 rejected 0 stale 0 | 59C 123W fan 67% VRAM 2847/6144 MiB
+04:22:11  23.52 MH/s | epoch 5 d=581,450,612 | found 0 accepted 0 rejected 0 stale 0 | 44C 19W fan 0% VRAM 2847/6144 MiB
+04:24:13 epoch 6 has started; opening it on-chain
+04:24:43 epoch 6: challenge e2c73c6f0d867106... min difficulty 67,108,864
+04:24:47   building table: 3.62s
+04:24:47  26.68 MH/s | epoch 6 d=541,470,365 | found 0 accepted 0 rejected 0 stale 0 | 59C 123W fan 74% VRAM 2847/6144 MiB
+04:26:32  22.73 MH/s | epoch 6 d=595,193,458 | found 0 accepted 0 rejected 0 stale 0 | 44C 20W fan 50% VRAM 2847/6144 MiB
+04:27:01 duration reached; waiting for queued submissions
+=== RERUN after JobWatcher fix (commit 03e5f36) ===
+=== phase submissions-per-epoch=4 (spent so far 0.000443900849999998 BNB) ===
+04:32:42 ProofMint miner | NVIDIA GeForce GTX 1660 SUPER | chain 56 | contract 0xe3D5f4B84df086eC0f8ebd9252AD7Bb6f71A1DD0 | job tag 'finalized'
+04:32:42 beneficiaries 0xdadc20E249c8b0FA909e92f2D1bb450bf1171CFd, 0xe7a8D2441bD3EECD58002907623528bE4a58AD9a | submitter 0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6 | N=67,108,864 | epoch 300s + grace 90s
+04:32:43 memory pre-flight: table 2.00 GiB
+04:32:43   host RAM available 2.49 GiB of 15.86 GiB; commit available 7.54 GiB of 38.69 GiB
+04:32:43   GPU VRAM free 5.28 GiB of 6.00 GiB
+04:32:43   result: OK
+04:32:56 epoch 7 has started; opening it on-chain
+04:32:59 epoch 6: challenge e2c73c6f0d867106... min difficulty 67,108,864
+04:33:02   building table: 3.55s
+04:33:03  47.21 MH/s | epoch 6 d=3,550,264,650 | found 0 accepted 0 rejected 0 stale 0 | 60C 97W fan 64% VRAM 2847/6144 MiB
+04:33:10 epoch 7: challenge 2fabaaff10926514... min difficulty 67,108,864
+04:33:13   building table: 3.32s
+04:34:00 epoch 8 has started; opening it on-chain
+04:34:19 epoch 8: challenge e93e8c5888c507d2... min difficulty 67,108,864
+04:34:23   building table: 3.35s
+04:34:59  47.11 MH/s | epoch 8 d=3,529,430,090 | found 0 accepted 0 rejected 0 stale 0 | 69C 100W fan 75% VRAM 2847/6144 MiB
+04:35:46   accepted  epoch 8 nonce 0x7e0635d63ce53e5a d=3,529,479,696 -> 0xdadc20E2.. gas 1,089,545 tx 0xd8d6029f0e0ea00a20c6fdcada1da1d9146972bd73bedc6bd7e86bb2debd2d7f
+04:36:59  47.14 MH/s | epoch 8 d=3,531,819,053 | found 1 accepted 1 rejected 0 stale 0 | 72C 101W fan 78% VRAM 2847/6144 MiB
+04:37:41   accepted  epoch 8 nonce 0x7e0635d78500ab81 d=3,527,338,322 -> 0xdadc20E2.. gas 1,038,233 tx 0x93015ae8b369dec9ba304c80ca73d0b0346e14ed90fc896a2da69532abcf3dc4
+04:38:58 epoch 9 has started; opening it on-chain
+04:38:59  47.11 MH/s | epoch 8 d=3,528,230,639 | found 3 accepted 2 rejected 0 stale 0 | 73C 102W fan 80% VRAM 2847/6144 MiB
+04:38:59   accepted  epoch 8 nonce 0x7e0635d85a4ade9f d=3,534,707,031 -> 0xdadc20E2.. gas 1,093,877 tx 0x78ccd3f21044c661b1ebfd9d599d1b6a679306280a8d2fb684277b8fd854aa85
+04:39:13 epoch 9: challenge 1d828523cfdb0cdb... min difficulty 67,108,864
+04:39:17   building table: 3.38s
+04:40:14   accepted  epoch 9 nonce 0x7e0635d91cb10a8c d=3,532,184,250 -> 0xe7a8D244.. gas 1,089,533 tx 0x6f178b718c671993cf8127e79a66e952cabe94c323c643c7dced7b965671d219
+04:40:59  47.10 MH/s | epoch 9 d=3,540,910,456 | found 4 accepted 4 rejected 0 stale 0 | 74C 99W fan 83% VRAM 2847/6144 MiB
+04:41:41   accepted  epoch 9 nonce 0x7e0635da07b086d8 d=3,530,900,355 -> 0xdadc20E2.. gas 1,055,345 tx 0xcefe8b8122dc3e64b8e6a72e6e199e536edca0d4573eed08307709e41c33347a
+04:42:59  47.10 MH/s | epoch 9 d=3,528,914,126 | found 5 accepted 5 rejected 0 stale 0 | 74C 99W fan 83% VRAM 2847/6144 MiB
+04:43:54 epoch 10 has started; opening it on-chain
+04:44:07 epoch 10: challenge 16374ae8f4e2e3c2... min difficulty 67,108,864
+04:44:11   building table: 3.38s
+04:44:44 duration reached; waiting for queued submissions
+04:44:44 session: found 5, accepted 5, rejected 0, stale 0; submit gas min 1,038,233 / avg 1,073,306 / max 1,093,877
+=== phase submissions-per-epoch=12 (spent so far 0.0007269300000000006 BNB) ===
+04:45:00 ProofMint miner | NVIDIA GeForce GTX 1660 SUPER | chain 56 | contract 0xe3D5f4B84df086eC0f8ebd9252AD7Bb6f71A1DD0 | job tag 'finalized'
+04:45:00 beneficiaries 0xdadc20E249c8b0FA909e92f2D1bb450bf1171CFd, 0xe7a8D2441bD3EECD58002907623528bE4a58AD9a | submitter 0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6 | N=67,108,864 | epoch 300s + grace 90s
+04:45:01 memory pre-flight: table 2.00 GiB
+04:45:01   host RAM available 2.77 GiB of 15.86 GiB; commit available 7.74 GiB of 38.69 GiB
+04:45:01   GPU VRAM free 5.28 GiB of 6.00 GiB
+04:45:01   result: OK
+04:45:14 epoch 10: challenge 16374ae8f4e2e3c2... min difficulty 67,108,864
+04:45:18   building table: 3.70s
+04:45:18  46.77 MH/s | epoch 10 d=1,166,536,125 | found 0 accepted 0 rejected 0 stale 0 | 69C 98W fan 77% VRAM 2847/6144 MiB
+04:45:52   accepted  epoch 10 nonce 0x34c31959206f6d58 d=1,177,241,035 -> 0xdadc20E2.. gas 1,089,545 tx 0xd8da88f27b8cc63847d449de28bc0b00330c37e915703a96e976450bf976b0ea
+04:46:03   accepted  epoch 10 nonce 0x34c3195942705f1e d=1,178,588,819 -> 0xdadc20E2.. gas 1,038,245 tx 0x3abbc6181711c8637eb0b0b1c8b40c1abff2ae0e56ae3da0ab3265857cbf7ee8
+04:46:32   accepted  epoch 10 nonce 0x34c3195993159663 d=1,177,254,959 -> 0xe7a8D244.. gas 1,055,333 tx 0x12a4847fd8c92a4fa274effce4fd93aaf3d99d78847ee59a867efc73300eb410
+04:47:14   accepted  epoch 10 nonce 0x34c3195a0497dadf d=1,178,287,334 -> 0xdadc20E2.. gas 1,038,245 tx 0x04c30c73cd0d7ba86a9eb51ba7faea1ebae089f55ba0fe1e57da3ceea705b238
+04:47:15  47.11 MH/s | epoch 10 d=1,177,033,389 | found 4 accepted 4 rejected 0 stale 0 | 74C 99W fan 80% VRAM 2847/6144 MiB
+04:48:17   accepted  epoch 10 nonce 0x34c3195aad60a35e d=1,176,287,885 -> 0xdadc20E2.. gas 1,038,245 tx 0xc594ff62701bf7ee0eec81a08c077914df8b13bf2cf151385b65ee0897a47f78
+04:48:20   accepted  epoch 10 nonce 0x34c3195ab77124d8 d=1,176,243,301 -> 0xe7a8D244.. gas 1,038,233 tx 0x4e1151580f5bcb6233615e909f46c2939b939098feb8adb277c48871c10749c6
+04:48:26   accepted  epoch 10 nonce 0x34c3195ac7aa2d74 d=1,175,128,339 -> 0xe7a8D244.. gas 1,038,233 tx 0x86421abfcd676c9e7e5840840971d3119d68d76e146d64e44690875ae631c052
+04:48:59 epoch 11 has started; opening it on-chain
+04:49:07   accepted  epoch 10 nonce 0x34c3195b374b718d d=1,176,608,097 -> 0xdadc20E2.. gas 1,038,245 tx 0x6e599ba676816697cc3df266186164ed83b33d4f066151e874c2eb92f3744cf8
+04:49:15  47.15 MH/s | epoch 10 d=1,177,558,198 | found 8 accepted 8 rejected 0 stale 0 | 76C 105W fan 84% VRAM 2847/6144 MiB
+04:49:15 epoch 11: challenge 8235561ca9aa3a0b... min difficulty 67,108,864
+04:49:19   building table: 3.39s
+04:49:39   accepted  epoch 11 nonce 0x34c3195b87ab4c43 d=1,175,749,148 -> 0xe7a8D244.. gas 1,089,533 tx 0xe1b715e3f07397b4c585698f36bf0b54f582b03780186c6d9f03cbec8cadfea6
+04:49:46   accepted  epoch 11 nonce 0x34c3195b9b454fbf d=1,177,347,133 -> 0xe7a8D244.. gas 1,038,233 tx 0x366d7a6fb89e02e5cc164622918a54614c4a45c5c44f33fc351b9ed931770862
+04:49:50   accepted  epoch 11 nonce 0x34c3195b9f4328ab d=1,176,082,697 -> 0xe7a8D244.. gas 1,038,233 tx 0xd034f2fade9ae8c8c3284264d2e22622f1d3127b9b4862d20196d15f6a954c64
+04:49:54   accepted  epoch 11 nonce 0x34c3195bac910f3f d=1,172,951,438 -> 0xdadc20E2.. gas 1,055,345 tx 0xcc91e8ac8599633be17ce63c55173edad648d40fc09f1ca3a1fd462ef10efda0
+04:50:35   accepted  epoch 11 nonce 0x34c3195c20f29c20 d=1,175,373,255 -> 0xe7a8D244.. gas 1,038,233 tx 0x72dccd16dbc7ec3614058f20f39e2556340bd1d03dc0475256fed05b28a48497
+04:51:15  47.11 MH/s | epoch 11 d=1,176,255,081 | found 13 accepted 13 rejected 0 stale 0 | 76C 103W fan 86% VRAM 2847/6144 MiB
+04:51:22   accepted  epoch 11 nonce 0x34c3195c975f15fa d=1,178,839,319 -> 0xe7a8D244.. gas 1,038,233 tx 0x9022fd1803b9f85ae237a0788a4dade63691470842e75fedaa8bc97220f5ea60
+04:51:41   accepted  epoch 11 nonce 0x34c3195ccb7c780e d=1,176,238,163 -> 0xe7a8D244.. gas 1,038,233 tx 0x96f5660c9e607da1fb0ff3b89308812d02b2474822c28e0f259cff7c989b74ac
+04:52:01   accepted  epoch 11 nonce 0x34c3195d04daccf2 d=1,178,763,253 -> 0xdadc20E2.. gas 1,038,245 tx 0xec11e45833a40ce47589abee02c7516792879e3f6b5124ff6430adb47217042a
+04:53:15  47.06 MH/s | epoch 11 d=1,177,818,303 | found 16 accepted 16 rejected 0 stale 0 | 76C 104W fan 85% VRAM 2847/6144 MiB
+04:53:59   accepted  epoch 11 nonce 0x34c3195e483daec1 d=1,177,277,192 -> 0xdadc20E2.. gas 1,093,877 tx 0x41d7b319de1dea1ccb5030cc5dfafd33c8f1c02affada5c86b0f81c463989bef
+04:54:00 epoch 12 has started; opening it on-chain
+04:54:05   accepted  epoch 11 nonce 0x34c3195e50fa27d5 d=1,176,387,912 -> 0xdadc20E2.. gas 1,038,245 tx 0x49b05f7a1597f5162c91a05765cb1c7e0927f463df644117211cf4c3975a0fb7
+04:54:09   accepted  epoch 11 nonce 0x34c3195e5d3a8290 d=1,176,075,594 -> 0xdadc20E2.. gas 1,038,245 tx 0x3d62b71b2d35051ede17333bdc271ad0b2098aed62351c453140ec7d69d25377
+04:54:13   accepted  epoch 11 nonce 0x34c3195e6222e1b1 d=1,177,203,396 -> 0xdadc20E2.. gas 1,038,245 tx 0x6b9256ad040c61127801be0eec8a6cf9e82f458b87ad5c7343c557de26cbca67
+04:54:14 epoch 12: challenge 91a9165608f0ad49... min difficulty 67,108,864
+04:54:18   building table: 3.41s
+04:54:34   accepted  epoch 12 nonce 0x34c3195e9b924bf2 d=1,176,419,664 -> 0xe7a8D244.. gas 1,089,533 tx 0x4e70b877611eaaafa80410539145f942050a7e0c3f8ce13b4e0031ce30ffccc2
+04:54:40   accepted  epoch 12 nonce 0x34c3195eaae2430c d=1,178,723,760 -> 0xe7a8D244.. gas 1,038,233 tx 0x656b0503b7884d84c7e5252599810d3e10b2fb539b06fa7a06b785c21655ac2d
+04:54:48   accepted  epoch 12 nonce 0x34c3195ec1532800 d=1,176,604,885 -> 0xe7a8D244.. gas 1,038,221 tx 0x7ba7d024e8fadc5b7376d9509bee85e88a4139cb7ec184dd61dee201f24e0ec4
+04:55:15  47.12 MH/s | epoch 12 d=1,177,593,923 | found 23 accepted 23 rejected 0 stale 0 | 76C 104W fan 86% VRAM 2847/6144 MiB
+04:55:51   accepted  epoch 12 nonce 0x34c3195f7203f61b d=1,175,956,485 -> 0xe7a8D244.. gas 1,038,233 tx 0x2b0b74f7a9d6be04023565d1e2f5349fab62abcbcc72d1f4dec129a110357c45
+04:56:29   accepted  epoch 12 nonce 0x34c3195fd768dc0f d=1,179,157,318 -> 0xe7a8D244.. gas 1,038,233 tx 0x770c97b7cd4e3339cba597cc66367571a4341f22ff39a3442b4436c71d76da5a
+04:57:01 duration reached; waiting for queued submissions
+04:57:01 session: found 25, accepted 25, rejected 0, stale 0; submit gas min 1,038,221 / avg 1,047,987 / max 1,093,877

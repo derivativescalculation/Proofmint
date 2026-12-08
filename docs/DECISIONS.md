@@ -50,3 +50,26 @@ RTX 20/30/40 series and on Linux before any mainnet choice.
 ## D-009 · Marketplace, pool-payout and treasury contracts parked (2026-12-08)
 These were drafted before the plan was reordered. They are kept unreviewed on branch
 `park/step6-contracts` and are out of scope until the mining protocol is validated on BSC testnet (Step 6).
+
+## D-010 · Token identity as a deployment parameter (2026-12-08, Step 2)
+**Change:** `Config.tokenName` / `Config.tokenSymbol` are passed to `ProofToken`, and the EIP-712 permit
+domain uses the name. Empty values are rejected. This is not consensus-relevant: proof validity, rewards
+and supply are unchanged.
+**Why:** test deployments on mainnet must never be mistakable for $PROOF.
+
+## D-011 · Bounded mainnet test instead of testnet (2026-12-08, owner's decision)
+"ProofMint Test" / tPROOF, cap 2 tPROOF, halving every epoch, 0.01 BNB spend cap. The deploy tool accepts
+only the `mainnet-test` preset on chain 56. There is no $PROOF launch preset until tokenomics and an
+external audit are complete. Result: passed, 0.00206 BNB spent (MAINNET_TEST.md).
+
+## D-012 · Miner reads jobs at a resolved block number, in a background thread (2026-12-08)
+Public BSC endpoints reject the literal `finalized` tag in `eth_call`, and a synchronous refresh over
+public RPC stalled the GPU (22–31 s per refresh). Jobs are refreshed by `JobWatcher` at the finalized
+block number, with fallback to slightly earlier blocks.
+
+## D-013 · Receipt-based audit with completeness proof (2026-12-08)
+Free public BSC endpoints cannot serve a deployment's log history: rate limits, 25-block windows, "latest
+250 blocks only", or `eth_getLogs` disabled. The auditor can instead read events from the receipts of
+known transactions and prove completeness from `proofCount`, every epoch's challenge and submission count,
+and total supply. Any unrecorded third-party proof or claim makes it fail. A production indexer
+(Step 5) should use an archive or log-indexing provider.
