@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {ProofToken} from "./ProofToken.sol";
+import {MiningLots} from "./MiningLots.sol";
 import {Autolykos2} from "./lib/Autolykos2.sol";
 
 /// @title ProofMining
@@ -33,6 +34,7 @@ contract ProofMining {
         uint64 startTime; // unix time mining starts (0 = at deployment); epoch 0 begins here
         string tokenName; // "ProofMint" for $PROOF; test deployments use a distinct name
         string tokenSymbol; // "PROOF" for $PROOF; test deployments use a distinct symbol
+        uint256 lotSize; // 0 = claims mint PROOF to the account; > 0 = claims credit MiningLots (lots of this size)
     }
 
     struct EpochState {
@@ -51,6 +53,8 @@ contract ProofMining {
     uint256 public constant MAX_EPOCH = (1 << 31) - 1;
 
     ProofToken public immutable token;
+    /// @notice Mining-lot receipts, or address(0) when lots are disabled (`lotSize == 0`).
+    MiningLots public immutable lots;
     uint256 public immutable genesis;
     uint256 public immutable epochLength;
     uint256 public immutable submissionGrace;
@@ -122,6 +126,7 @@ contract ProofMining {
 
         // Sum over all epochs of (R >> (e / H)) is at most 2 * R * H, so the cap can never block a claim.
         token = new ProofToken(c.tokenName, c.tokenSymbol, 2 * c.initialEpochReward * c.halvingInterval);
+        lots = c.lotSize == 0 ? MiningLots(address(0)) : new MiningLots(token, c.lotSize);
     }
 
     // ----------------------------------------------------------------------------------------
@@ -168,7 +173,9 @@ contract ProofMining {
     // Rewards
     // ----------------------------------------------------------------------------------------
 
-    /// @notice Mints `account`'s pro-rata share of a finalized epoch. Anyone may call it for any account.
+    /// @notice Settles `account`'s pro-rata share of a finalized epoch. Anyone may call it for any account.
+    ///         Without lots the PROOF is minted to `account`; with lots it is minted to MiningLots and
+    ///         credited to `account`, who then chooses lots (`issueLots`) or PROOF (`withdraw`).
     function claim(uint256 epoch, address account) public returns (uint256 amount) {
         if (block.timestamp < epochEnd(epoch) + submissionGrace) revert EpochNotFinal();
         if (claimed[epoch][account]) revert AlreadyClaimed();
@@ -176,7 +183,13 @@ contract ProofMining {
         if (work == 0) revert NothingToClaim();
         claimed[epoch][account] = true;
         amount = Math.mulDiv(epochReward(epoch), work, _epochs[epoch].totalWork);
-        token.mint(account, amount);
+        if (address(lots) == address(0)) {
+            token.mint(account, amount);
+        } else {
+            // Mint the backing to MiningLots first, then credit: the entitlement is always fully backed.
+            token.mint(address(lots), amount);
+            lots.credit(account, amount, epoch);
+        }
         emit Claimed(epoch, account, amount);
     }
 

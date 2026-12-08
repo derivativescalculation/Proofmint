@@ -33,7 +33,8 @@ contract ProofMiningSecurityTest is Test {
             targetSubmissions: uint64(TARGET),
                 startTime: 0,
                 tokenName: "ProofMint",
-                tokenSymbol: "PROOF"
+                tokenSymbol: "PROOF",
+                lotSize: 0
         });
     }
 

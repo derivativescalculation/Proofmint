@@ -32,7 +32,8 @@ contract ProofMiningTest is Test {
                 targetSubmissions: 4,
                 startTime: 0,
                 tokenName: "ProofMint",
-                tokenSymbol: "PROOF"
+                tokenSymbol: "PROOF",
+                lotSize: 0
             })
         );
         token = mining.token();
