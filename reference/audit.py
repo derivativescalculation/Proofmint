@@ -1,83 +1,240 @@
-"""Independent auditor: re-verifies every proof the contract accepted, using only on-chain data and
-the Python reference (no miner or contract code).
+"""Independent auditor for a ProofMining deployment.
 
-    python -m reference.audit --rpc http://127.0.0.1:8545 --contract 0x...
+    python -m reference.audit --rpc URL --contract 0x... [--from-block N] [--deployment deployments/97.json] [--js]
 
-Checks, for every ProofInscribed event:
-  - the job header recomputed from (chain id, contract, epoch, challenge, beneficiary, tip) matches,
-  - the Autolykos v2 hit recomputed in Python equals the hit the contract logged,
-  - hit < 2^256 / difficulty,
-  - no (header, nonce) pair appears twice,
-and that the credited work and minted supply agree with the events.
+It rebuilds the protocol state from raw on-chain events and block headers. It trusts none of
+the contract's own views or derived values, and shares no code with the miner except the Python
+Autolykos reference; `--js` cross-checks every hit with an independent JavaScript implementation.
+
+Checks:
+  Configuration   immutables match the deployment record, cap == 2 * reward * halvingInterval,
+                  the token's only minter is the mining contract.
+  Challenges      every EpochOpened challenge == keccak(prev, entropy, epoch, parentBlockHash), the
+                  logged entropy equals the entropy chain recomputed from every proof, and
+                  parentBlockHash equals the real parent of the block that emitted the event.
+  Difficulty      every epoch minimum follows the retarget rule from the previous opened epoch.
+  Proofs          header recomputed, Autolykos v2 hit recomputed (and equal to the logged hit),
+                  hit < 2^256 / d, minDifficulty <= d <= 2^128, tip <= 100%, epoch opened before the
+                  proof, block time inside the epoch's submission window, no duplicate (header, nonce).
+  Accounting      per-account work and per-epoch totals equal the contract's storage.
+  Claims          at most once per (epoch, account), only after the window, amount equals
+                  floor(reward * work / totalWork), per-epoch claims <= epoch reward.
+  Supply          every mint (Transfer from 0x0) is matched by a Claimed event, total supply equals
+                  the sum of claims and is <= cap.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import subprocess
+import sys
 from collections import defaultdict
 from pathlib import Path
 
+from eth_abi import encode
+from eth_utils import keccak
 from web3 import Web3
 
-from .protocol import check, job_header
+from .protocol import JOB_TAG, MAX_UINT256, job_header
+from .autolykos2 import hit as ref_hit
 
-ABI = Path(__file__).resolve().parents[1] / "miner/proofminer/abi"
+ROOT = Path(__file__).resolve().parents[1]
+ABI = ROOT / "miner/proofminer/abi"
+MAX_DIFFICULTY = 1 << 128
+ZERO = "0x0000000000000000000000000000000000000000"
+
+
+class Report:
+    def __init__(self) -> None:
+        self.errors: list[str] = []
+        self.checks = 0
+
+    def ok(self, cond: bool, msg: str) -> None:
+        self.checks += 1
+        if not cond:
+            self.errors.append(msg)
+            print("  FAIL:", msg)
+
+
+def get_logs(event, start: int, end: int, step: int):
+    out = []
+    lo = start
+    while lo <= end:
+        hi = min(lo + step - 1, end)
+        out.extend(event.get_logs(from_block=lo, to_block=hi))
+        lo = hi + 1
+    return out
+
+
+def js_hits(queries: list[dict]) -> list[int]:
+    script = ROOT / "tools/js-verifier/hit-batch.mjs"
+    stdin = "\n".join(json.dumps(q) for q in queries) + "\n"
+    res = subprocess.run(["node", str(script)], input=stdin, capture_output=True, text=True, check=True)
+    return [int(line, 16) for line in res.stdout.split()]
 
 
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--rpc", required=True)
     p.add_argument("--contract", required=True)
-    p.add_argument("--from-block", type=int, default=0)
+    p.add_argument("--from-block", type=int, default=None, help="defaults to the deployment block when --deployment is given")
+    p.add_argument("--deployment", type=Path, help="deployment record to compare the configuration against")
+    p.add_argument("--log-step", type=int, default=5000, help="eth_getLogs block range per request")
+    p.add_argument("--js", action="store_true", help="also recompute every hit with the independent JS implementation")
     args = p.parse_args()
 
-    w3 = Web3(Web3.HTTPProvider(args.rpc))
-    mining = w3.eth.contract(Web3.to_checksum_address(args.contract), abi=json.loads((ABI / "ProofMining.json").read_text()))
-    token = w3.eth.contract(mining.functions.token().call(), abi=json.loads((ABI / "ProofToken.json").read_text()))
-    n = mining.functions.tableSize().call()
+    w3 = Web3(Web3.HTTPProvider(args.rpc, request_kwargs={"timeout": 60}))
+    addr = Web3.to_checksum_address(args.contract)
+    m = w3.eth.contract(addr, abi=json.loads((ABI / "ProofMining.json").read_text()))
+    tok = w3.eth.contract(m.functions.token().call(), abi=json.loads((ABI / "ProofToken.json").read_text()))
     chain_id = w3.eth.chain_id
+    f = m.functions
+    cfg = dict(
+        genesis=f.genesis().call(), epochLength=f.epochLength().call(), submissionGrace=f.submissionGrace().call(),
+        tableSize=f.tableSize().call(), initialEpochReward=f.initialEpochReward().call(),
+        halvingInterval=f.halvingInterval().call(), minDifficultyFloor=f.minDifficultyFloor().call(),
+        targetSubmissions=f.targetSubmissions().call(),
+    )
+    r = Report()
+    head = w3.eth.block_number
+    dep = json.loads(args.deployment.read_text()) if args.deployment else None
+    start = args.from_block if args.from_block is not None else (dep["block"] if dep else 0)
 
-    challenges = {e.args.epoch: e.args.challenge for e in mining.events.EpochOpened.get_logs(from_block=args.from_block)}
-    proofs = mining.events.ProofInscribed.get_logs(from_block=args.from_block)
-    seen, work, total, errors = set(), defaultdict(int), defaultdict(int), 0
-    for ev in proofs:
+    # -- configuration -----------------------------------------------------------------------------
+    print(f"auditing {addr} on chain {chain_id}, blocks {start}..{head}")
+    if dep:
+        r.ok(Web3.to_checksum_address(dep["ProofMining"]) == addr, "deployment record is for a different contract")
+        for k, v in dep["config"].items():
+            if k == "startTime":
+                if int(v):
+                    r.ok(cfg["genesis"] == int(v), f"genesis {cfg['genesis']} != startTime {v}")
+            else:
+                r.ok(cfg[k] == int(v), f"config {k}: chain {cfg[k]} != record {v}")
+    cap = tok.functions.cap().call()
+    r.ok(cap == 2 * cfg["initialEpochReward"] * cfg["halvingInterval"], "token cap does not match the emission schedule")
+    r.ok(tok.functions.minter().call() == addr, "token minter is not the mining contract")
+
+    def epoch_end(e: int) -> int:
+        return cfg["genesis"] + (e + 1) * cfg["epochLength"]
+
+    def reward(e: int) -> int:
+        k = e // cfg["halvingInterval"]
+        return 0 if k >= 256 else cfg["initialEpochReward"] >> k
+
+    # -- events, merged in chain order -------------------------------------------------------------
+    opened = get_logs(m.events.EpochOpened, start, head, args.log_step)
+    proofs = get_logs(m.events.ProofInscribed, start, head, args.log_step)
+    claims = get_logs(m.events.Claimed, start, head, args.log_step)
+    mints = [t for t in get_logs(tok.events.Transfer, start, head, args.log_step) if t.args["from"] == ZERO]
+    stream = sorted(opened + proofs, key=lambda e: (e.blockNumber, e.logIndex))
+
+    blocks: dict[int, dict] = {}
+
+    def block(n: int) -> dict:
+        if n not in blocks:
+            blocks[n] = w3.eth.get_block(n)
+        return blocks[n]
+
+    entropy = b"\x00" * 32
+    challenge: dict[int, bytes] = {}
+    min_diff: dict[int, int] = {}
+    subs = defaultdict(int)
+    last_opened: int | None = None
+    seen: set[bytes] = set()
+    work = defaultdict(int)
+    total = defaultdict(int)
+    js_queue: list[tuple[dict, int, int]] = []
+
+    for ev in stream:
         a = ev.args
-        tip_work = a.difficulty * a.tipBps // 10_000
-        header = job_header(chain_id, mining.address, a.epoch, challenges[a.epoch], a.beneficiary, a.tipBps)
-        ok, h = check(header, a.nonce, a.epoch, n, a.difficulty)
-        dup = (header, a.nonce) in seen
-        seen.add((header, a.nonce))
-        if not ok or h != a.hit or dup:
-            errors += 1
-            print(f"  BAD proof #{a.proofId}: valid={ok} hit_match={h == a.hit} duplicate={dup}")
-        work[(a.epoch, a.beneficiary)] += a.difficulty - tip_work
-        work[(a.epoch, a.submitter)] += tip_work
-        total[a.epoch] += a.difficulty
+        if ev.event == "EpochOpened":
+            e = a.epoch
+            prev = challenge[last_opened] if last_opened is not None else keccak(encode(["bytes32", "uint256", "address"], [JOB_TAG, chain_id, addr]))
+            parent = block(ev.blockNumber)["parentHash"]
+            r.ok(a.parentBlockHash == bytes(parent), f"epoch {e}: logged parent hash is not the real parent block")
+            r.ok(a.entropy == entropy, f"epoch {e}: logged entropy differs from the recomputed proof hash chain")
+            expect = keccak(encode(["bytes32", "bytes32", "uint256", "bytes32"], [prev, entropy, e, bytes(parent)]))
+            r.ok(a.challenge == expect, f"epoch {e}: challenge is not derived as specified")
+            if last_opened is None:
+                want = cfg["minDifficultyFloor"]
+            else:
+                d = min_diff[last_opened]
+                if e == last_opened + 1:
+                    want = min(max(d * subs[last_opened] // cfg["targetSubmissions"], d // 2), d * 2)
+                else:
+                    idle = e - last_opened - 1
+                    want = 0 if idle >= 128 else d >> idle
+                want = min(max(want, cfg["minDifficultyFloor"]), MAX_DIFFICULTY)
+            r.ok(a.minDifficulty == want, f"epoch {e}: minDifficulty {a.minDifficulty} != retarget rule {want}")
+            r.ok(last_opened is None or e > last_opened, f"epoch {e} opened out of order")
+            ts = block(ev.blockNumber)["timestamp"]
+            r.ok(cfg["genesis"] + e * cfg["epochLength"] <= ts < epoch_end(e), f"epoch {e} opened outside its own time span")
+            challenge[e], min_diff[e], last_opened = a.challenge, a.minDifficulty, e
+            continue
 
-    for (epoch, acct), w in work.items():
-        if w and mining.functions.workOf(epoch, acct).call() != w:
-            errors += 1
-            print(f"  work mismatch epoch {epoch} {acct}")
-    for epoch, t in total.items():
-        if mining.functions.epochState(epoch).call()[2] != t:
-            errors += 1
-            print(f"  total work mismatch epoch {epoch}")
+        # ProofInscribed
+        e, d = a.epoch, a.difficulty
+        tag = f"proof #{a.proofId}"
+        r.ok(e in challenge, f"{tag}: epoch {e} was never opened")
+        if e not in challenge:
+            continue
+        header = job_header(chain_id, addr, e, challenge[e], a.beneficiary, a.tipBps)
+        key = keccak(header + a.nonce.to_bytes(8, "big"))
+        h = ref_hit(header, a.nonce.to_bytes(8, "big"), e, cfg["tableSize"])
+        r.ok(h == a.hit, f"{tag}: recomputed hit differs from logged hit")
+        r.ok(h < MAX_UINT256 // d, f"{tag}: hit does not meet difficulty {d}")
+        r.ok(min_diff[e] <= d <= MAX_DIFFICULTY, f"{tag}: difficulty {d} outside [{min_diff[e]}, 2^128]")
+        r.ok(a.tipBps <= 10_000, f"{tag}: tip above 100%")
+        r.ok(key not in seen, f"{tag}: duplicate (header, nonce)")
+        r.ok(block(ev.blockNumber)["timestamp"] < epoch_end(e) + cfg["submissionGrace"], f"{tag}: accepted after its window")
+        seen.add(key)
+        tip = d * a.tipBps // 10_000
+        work[(e, a.beneficiary)] += d - tip
+        work[(e, a.submitter)] += tip
+        total[e] += d
+        subs[e] += 1
+        entropy = keccak(encode(["bytes32", "bytes32", "uint256"], [entropy, key, h]))
+        if args.js:
+            js_queue.append(({"msg": "0x" + header.hex(), "nonce": str(a.nonce), "height": e, "n": cfg["tableSize"]}, h, a.proofId))
 
-    claims = mining.events.Claimed.get_logs(from_block=args.from_block)
-    minted = sum(c.args.amount for c in claims)
-    supply = token.functions.totalSupply().call()
-    if minted != supply:
-        errors += 1
-        print(f"  supply mismatch: claims {minted} vs totalSupply {supply}")
+    r.ok([p.args.proofId for p in sorted(proofs, key=lambda x: (x.blockNumber, x.logIndex))] == list(range(1, len(proofs) + 1)),
+         "proof ids are not sequential from 1")
+
+    if js_queue:
+        got = js_hits([q for q, _, _ in js_queue])
+        for (q, h, pid), g in zip(js_queue, got):
+            r.ok(g == h, f"proof #{pid}: JavaScript implementation disagrees with the Python reference")
+        print(f"  JS cross-check: {len(got)} hits recomputed independently")
+
+    # -- accounting vs storage ---------------------------------------------------------------------
+    for (e, acct), w in work.items():
+        if w:
+            r.ok(f.workOf(e, acct).call() == w, f"epoch {e} {acct}: storage work differs from events")
+    for e, t in total.items():
+        st = f.epochState(e).call()
+        r.ok(st[2] == t and st[3] == subs[e], f"epoch {e}: storage totals differ from events")
+
+    # -- claims and supply -------------------------------------------------------------------------
+    claimed_pairs, per_epoch = set(), defaultdict(int)
     for c in claims:
-        expected = mining.functions.epochReward(c.args.epoch).call() * work[(c.args.epoch, c.args.account)] // total[c.args.epoch]
-        if expected != c.args.amount:
-            errors += 1
-            print(f"  claim mismatch epoch {c.args.epoch} {c.args.account}: {c.args.amount} vs {expected}")
+        e, acct, amt = c.args.epoch, c.args.account, c.args.amount
+        r.ok((e, acct) not in claimed_pairs, f"epoch {e} {acct}: claimed twice")
+        claimed_pairs.add((e, acct))
+        r.ok(block(c.blockNumber)["timestamp"] >= epoch_end(e) + cfg["submissionGrace"], f"epoch {e} {acct}: claimed before its window closed")
+        expect = reward(e) * work[(e, acct)] // total[e] if total[e] else 0
+        r.ok(amt == expect, f"epoch {e} {acct}: claimed {amt}, expected {expect}")
+        per_epoch[e] += amt
+    for e, s in per_epoch.items():
+        r.ok(s <= reward(e), f"epoch {e}: claims {s} exceed the epoch reward {reward(e)}")
+    minted = sum(t.args.value for t in mints)
+    supply = tok.functions.totalSupply().call()
+    r.ok(minted == sum(c.args.amount for c in claims), "mints that are not matched by Claimed events")
+    r.ok(supply == minted and supply <= cap, f"total supply {supply} vs mints {minted}, cap {cap}")
 
-    print(f"audited {len(proofs)} proofs over {len(total)} epochs, {len(claims)} claims, "
-          f"supply {Web3.from_wei(supply, 'ether')} PROOF (cap {Web3.from_wei(token.functions.cap().call(), 'ether')})")
-    print("RESULT:", "OK - every proof independently re-verified" if errors == 0 else f"{errors} ERRORS")
+    print(f"audited {len(opened)} epochs opened, {len(proofs)} proofs, {len(claims)} claims; "
+          f"supply {Web3.from_wei(supply, 'ether')} PROOF of cap {Web3.from_wei(cap, 'ether')}; {r.checks} checks")
+    print("RESULT:", "OK - every proof, challenge, claim and mint independently re-derived" if not r.errors else f"{len(r.errors)} ERRORS")
+    sys.exit(1 if r.errors else 0)
 
 
 if __name__ == "__main__":

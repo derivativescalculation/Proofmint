@@ -41,6 +41,11 @@
       "name": "targetSubmissions",
       "type": "uint64",
       "internalType": "uint64"
+     },
+     {
+      "name": "startTime",
+      "type": "uint64",
+      "internalType": "uint64"
      }
     ]
    }
@@ -75,7 +80,46 @@
  },
  {
   "type": "function",
+  "name": "MAX_EPOCH",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "MAX_TABLE_SIZE",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "MAX_TIP_BPS",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "MIN_TABLE_SIZE",
   "inputs": [],
   "outputs": [
    {
@@ -435,6 +479,19 @@
  },
  {
   "type": "function",
+  "name": "started",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bool",
+    "internalType": "bool"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "submissionGrace",
   "inputs": [],
   "outputs": [
@@ -588,6 +645,18 @@
     "type": "uint256",
     "indexed": false,
     "internalType": "uint256"
+   },
+   {
+    "name": "entropy",
+    "type": "bytes32",
+    "indexed": false,
+    "internalType": "bytes32"
+   },
+   {
+    "name": "parentBlockHash",
+    "type": "bytes32",
+    "indexed": false,
+    "internalType": "bytes32"
    }
   ],
   "anonymous": false
@@ -674,6 +743,11 @@
  },
  {
   "type": "error",
+  "name": "EpochOutOfRange",
+  "inputs": []
+ },
+ {
+  "type": "error",
   "name": "InsufficientWork",
   "inputs": []
  },
@@ -685,6 +759,11 @@
  {
   "type": "error",
   "name": "InvalidTip",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "NotStarted",
   "inputs": []
  },
  {

@@ -29,10 +29,12 @@ contract ProofMiningTest is Test {
                 initialEpochReward: REWARD,
                 halvingInterval: 1000,
                 minDifficultyFloor: 1,
-                targetSubmissions: 4
+                targetSubmissions: 4,
+                startTime: 0
             })
         );
         token = mining.token();
+        mining.openEpoch();
     }
 
     /// Brute-forces a nonce meeting `difficulty` for (epoch, beneficiary, tip), starting at `start`.

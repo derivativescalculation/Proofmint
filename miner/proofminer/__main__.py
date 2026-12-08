@@ -13,7 +13,7 @@ beneficiary wallet's key here.
 from __future__ import annotations
 
 import argparse
-import os
+import json
 import queue
 import secrets
 import sys
@@ -26,6 +26,7 @@ from reference.protocol import check, target
 
 from . import selftest
 from .engine import GpuEngine, list_devices
+from .keyenv import load_key
 from .telemetry import Telemetry
 
 MAX_DIFFICULTY = 1 << 128
@@ -57,9 +58,11 @@ def cmd_selftest(args) -> None:
     engine = GpuEngine(dev, args.table_size)
     log(f"{dev.name}: table build {engine.build_table(args.height):.2f}s")
     selftest.check_engine(engine, args.height, log=log)
+    engine.destroy()
     if args.ergo:
-        del engine
         selftest.check_ergo_vector(dev, log=log)
+    if args.vectors:
+        log(f"  shared vectors: {selftest.check_shared_vectors(dev, log=log)} match")
     log("self-test passed")
 
 
@@ -70,6 +73,7 @@ def cmd_bench(args) -> None:
     log(f"{dev.name}: table N={args.table_size:,} ({args.table_size * 32 / 2**30:.2f} GiB) built in {engine.build_table(1):.2f}s")
     selftest.check_engine(engine, 1, samples=16, log=log)
     engine.autotune()
+    vram = tel.read()
     header, nonce, hashes, t0 = secrets.token_bytes(32), 0, 0, time.perf_counter()
     samples = []
     while time.perf_counter() - t0 < args.seconds:
@@ -87,74 +91,138 @@ def cmd_bench(args) -> None:
         log(f"avg power {avg:.0f} W -> {rate / avg / 1e3:.1f} kH/J; max temp {max(temps)}C")
 
 
+class ProofLog:
+    """Append-only JSON-lines record of every submission and claim (with transaction hashes)."""
+
+    def __init__(self, path: str | None):
+        self.path = path
+        self.lock = threading.Lock()
+
+    def write(self, **rec) -> None:
+        if not self.path:
+            return
+        rec["time"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        with self.lock, open(self.path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec) + "\n")
+
+
+def _tx(rcpt) -> str:
+    return "0x" + bytes(rcpt["transactionHash"]).hex().removeprefix("0x")
+
+
 class Submitter(threading.Thread):
     """Sends solutions sequentially so the GPU never waits on the chain."""
 
-    def __init__(self, chain, beneficiary: str, tip_bps: int):
+    # Don't spend gas on a proof the chain will reject because its submission window has closed.
+    WINDOW_MARGIN_S = 6
+
+    def __init__(self, chain, plog: ProofLog):
         super().__init__(daemon=True)
-        self.chain, self.beneficiary, self.tip_bps = chain, beneficiary, tip_bps
+        self.chain, self.plog = chain, plog
         self.q: queue.Queue = queue.Queue()
-        self.accepted = self.rejected = 0
-        self.work = 0
+        self.accepted = self.rejected = self.stale = 0
+        self.gas: list[int] = []
+        self.busy = False
 
     def run(self) -> None:
         while True:
-            epoch, nonce, difficulty = self.q.get()
+            job, beneficiary, tip_bps, nonce, difficulty = self.q.get()
+            self.busy = True
             try:
-                rcpt = self.chain.submit(epoch, self.beneficiary, self.tip_bps, nonce, difficulty)
-                if rcpt["status"] == 1:
+                if self.chain.now() >= job.epoch_end + self.chain.grace - self.WINDOW_MARGIN_S:
+                    self.stale += 1
+                    log(f"  stale     epoch {job.epoch} nonce {nonce:#018x}: submission window closing, not sent")
+                    continue
+                rcpt = self.chain.submit(job.epoch, beneficiary, tip_bps, nonce, difficulty)
+                ok = rcpt["status"] == 1
+                self.plog.write(kind="submit", epoch=job.epoch, beneficiary=beneficiary, tipBps=tip_bps,
+                                nonce=str(nonce), difficulty=str(difficulty), tx=_tx(rcpt),
+                                block=rcpt["blockNumber"], gasUsed=rcpt["gasUsed"], status=int(ok))
+                if ok:
                     self.accepted += 1
-                    self.work += difficulty
-                    log(f"  accepted  epoch {epoch} nonce {nonce:#018x} d={difficulty:,} gas {rcpt['gasUsed']:,}")
+                    self.gas.append(rcpt["gasUsed"])
+                    log(f"  accepted  epoch {job.epoch} nonce {nonce:#018x} d={difficulty:,} -> {beneficiary[:10]}.. "
+                        f"gas {rcpt['gasUsed']:,} tx {_tx(rcpt)}")
                 else:
                     self.rejected += 1
-                    log(f"  REJECTED  epoch {epoch} nonce {nonce:#018x} (reverted)")
+                    log(f"  REJECTED  epoch {job.epoch} nonce {nonce:#018x} (reverted) tx {_tx(rcpt)}")
             except Exception as exc:  # network errors, window closed, duplicate...
                 self.rejected += 1
-                log(f"  REJECTED  epoch {epoch} nonce {nonce:#018x}: {exc}")
+                self.plog.write(kind="submit-error", epoch=job.epoch, nonce=str(nonce), error=str(exc)[:300])
+                log(f"  REJECTED  epoch {job.epoch} nonce {nonce:#018x}: {exc}")
+            finally:
+                self.busy = False
 
 
 def cmd_mine(args) -> None:
     from .chain import Chain
 
-    key = os.environ.get(args.key_env)
+    key = load_key(args.key_env)
     if not key:
-        sys.exit(f"set ${args.key_env} to a gas-only submitter key")
+        sys.exit(f"set {args.key_env} (environment or .env) to a gas-only submitter key")
     chain = Chain(args.rpc, args.contract, key, args.block_tag)
-    beneficiary = Web3.to_checksum_address(args.beneficiary)
+    del key
+    beneficiaries = [Web3.to_checksum_address(b) for b in args.beneficiary.split(",")]
     dev = pick_device(args.device)
     tel = Telemetry(dev.name, args.device)
-    log(f"ProofMint miner | {dev.name} | chain {chain.chain_id} | contract {chain.address}")
-    log(f"beneficiary {beneficiary} | submitter {chain.account.address} | N={chain.table_size:,} | "
+    plog = ProofLog(args.proof_log)
+    log(f"ProofMint miner | {dev.name} | chain {chain.chain_id} | contract {chain.address} | job tag '{chain.block_tag}'")
+    log(f"beneficiaries {', '.join(beneficiaries)} | submitter {chain.account.address} | N={chain.table_size:,} | "
         f"epoch {chain.epoch_length}s + grace {chain.grace}s")
 
+    while chain.current_epoch() < 0:
+        wait = chain.genesis - chain.now()
+        log(f"mining starts at {time.strftime('%H:%M:%S', time.localtime(chain.genesis))} (in {wait}s); waiting")
+        time.sleep(min(max(wait, 1), 15))
+
     engine = GpuEngine(dev, chain.table_size)
-    sub = Submitter(chain, beneficiary, args.tip_bps)
+    sub = Submitter(chain, plog)
     sub.start()
     nonce = secrets.randbits(63)  # random start so several rigs on one beneficiary never overlap
-    job, hashrate, last_status, last_job_check, opened_for = None, 0.0, 0.0, 0.0, -1
-    found = 0
+    jobs: dict = {}
+    epoch, hashrate, found = None, 0.0, 0
+    last_status = last_job_check = last_rotate = 0.0
+    opened_for, who = -1, 0
+    t_start = time.time()
 
-    while True:
+    while args.duration <= 0 or time.time() - t_start < args.duration:
         now = time.time()
-        if job is None or now - last_job_check > 3:
+        if epoch is None or now - last_job_check > 3:
             last_job_check = now
-            cur, last = chain.current_epoch(), chain.last_opened()
-            if cur > last and opened_for != cur:
-                opened_for = cur
-                log(f"epoch {cur} has started; opening it on-chain")
-                chain.open_epoch()
-            new = chain.job(beneficiary, args.tip_bps)
-            if job is None or new.epoch != job.epoch:
-                job = new
-                if engine.table_height != job.epoch:
-                    log(f"epoch {job.epoch}: challenge {job.challenge.hex()[:16]}... min difficulty {job.min_difficulty:,}")
-                    log(f"  building table: {engine.build_table(job.epoch):.2f}s")
-                    selftest.check_engine(engine, job.epoch, samples=8, log=lambda m: None)
+            fresh = None
+            try:
+                cur = chain.current_epoch()
+                if opened_for != cur and (not chain.started() or cur > chain.last_opened()):
+                    opened_for = cur
+                    log(f"epoch {cur} has started; opening it on-chain")
+                    rc = chain.open_epoch()
+                    plog.write(kind="openEpoch", epoch=cur, tx=_tx(rc), block=rc["blockNumber"],
+                               gasUsed=rc["gasUsed"], status=rc["status"])
+                if chain.started():
+                    fresh = {b: chain.job(b, args.tip_bps) for b in beneficiaries}
+            except Exception as exc:
+                log(f"  RPC error while refreshing the job ({exc}); continuing on the current job")
+            if fresh is None and epoch is None:
+                time.sleep(2)  # waiting for the opening to reach the job block tag
+                continue
+            if fresh:
+                new_epoch = next(iter(fresh.values())).epoch
+                if new_epoch != epoch:
+                    jobs, epoch = fresh, new_epoch
+                    j = jobs[beneficiaries[0]]
+                    log(f"epoch {epoch}: challenge {j.challenge.hex()[:16]}... min difficulty {j.min_difficulty:,}")
+                    log(f"  building table: {engine.build_table(epoch, log=log):.2f}s")
+                    selftest.check_engine(engine, epoch, samples=8, log=lambda m: None)
                     if not hashrate:
                         hashrate = engine.autotune()
-            job.min_difficulty = new.min_difficulty
+                else:
+                    for b, j in fresh.items():
+                        jobs[b].min_difficulty = j.min_difficulty
 
+        if len(beneficiaries) > 1 and now - last_rotate > args.rotate_seconds:
+            last_rotate, who = now, (who + 1) % len(beneficiaries)
+        beneficiary = beneficiaries[who]
+        job = jobs[beneficiary]
         difficulty = max(job.min_difficulty, int(hashrate * chain.epoch_length / args.submissions_per_epoch), 1)
         difficulty = min(difficulty, MAX_DIFFICULTY)
 
@@ -171,7 +239,7 @@ def cmd_mine(args) -> None:
             ok, _ = check(job.header, n, job.epoch, chain.table_size, difficulty)  # independent CPU re-check
             if ok:
                 found += 1
-                sub.q.put((job.epoch, n, difficulty))
+                sub.q.put((job, beneficiary, args.tip_bps, n, difficulty))
             else:
                 log(f"  GPU result {n:#x} failed the CPU re-check; discarded")
         if args.duty < 1.0:
@@ -179,26 +247,37 @@ def cmd_mine(args) -> None:
 
         if now - last_status > args.status_every:
             last_status = now
-            pending = chain.pending_reward(job.epoch, beneficiary)
-            log(f"{hashrate / 1e6:6.2f} MH/s | epoch {job.epoch} d={difficulty:,} | found {found} "
-                f"accepted {sub.accepted} rejected {sub.rejected} | epoch share now "
-                f"{Web3.from_wei(pending, 'ether'):.4f} PROOF | {reading.short()}")
+            log(f"{hashrate / 1e6:6.2f} MH/s | epoch {job.epoch} d={difficulty:,} | found {found} accepted {sub.accepted} "
+                f"rejected {sub.rejected} stale {sub.stale} | {reading.short()}")
+
+    log("duration reached; waiting for queued submissions")
+    while not sub.q.empty() or sub.busy:
+        time.sleep(1)
+    if sub.gas:
+        log(f"session: found {found}, accepted {sub.accepted}, rejected {sub.rejected}, stale {sub.stale}; "
+            f"submit gas min {min(sub.gas):,} / avg {sum(sub.gas) // len(sub.gas):,} / max {max(sub.gas):,}")
+    engine.destroy()
 
 
 def cmd_claim(args) -> None:
     from .chain import Chain
 
-    key = os.environ.get(args.key_env)
+    key = load_key(args.key_env)
     chain = Chain(args.rpc, args.contract, key)
-    who = Web3.to_checksum_address(args.beneficiary)
-    epochs = chain.claimable_epochs(who)
-    if not epochs:
-        log("nothing to claim yet")
-        return
-    before = chain.balance(who)
-    rcpt = chain.claim_many(epochs, who)
-    log(f"claimed epochs {epochs}: +{Web3.from_wei(chain.balance(who) - before, 'ether')} PROOF "
-        f"(gas {rcpt['gasUsed']:,}, status {rcpt['status']})")
+    del key
+    plog = ProofLog(args.proof_log)
+    for who in (Web3.to_checksum_address(b) for b in args.beneficiary.split(",")):
+        epochs = chain.claimable_epochs(who)
+        if not epochs:
+            log(f"{who}: nothing to claim yet")
+            continue
+        before = chain.balance(who)
+        rcpt = chain.claim_many(epochs, who)
+        gained = chain.balance(who) - before
+        plog.write(kind="claim", account=who, epochs=epochs, amount=str(gained), tx=_tx(rcpt),
+                   block=rcpt["blockNumber"], gasUsed=rcpt["gasUsed"], status=rcpt["status"])
+        log(f"{who}: claimed epochs {epochs}: +{Web3.from_wei(gained, 'ether')} PROOF "
+            f"(balance {Web3.from_wei(chain.balance(who), 'ether')}, gas {rcpt['gasUsed']:,}, tx {_tx(rcpt)})")
 
 
 def main() -> None:
@@ -212,6 +291,7 @@ def main() -> None:
     s.add_argument("--table-size", type=int, default=1 << 26)
     s.add_argument("--height", type=int, default=7)
     s.add_argument("--ergo", action="store_true", help="also check Ergo's official vector (2.1 GiB table)")
+    s.add_argument("--vectors", action="store_true", help="also check every vector in vectors/autolykos2.json")
     s.set_defaults(fn=cmd_selftest)
 
     b = sp.add_parser("bench")
@@ -223,7 +303,8 @@ def main() -> None:
         c = sp.add_parser(name)
         c.add_argument("--rpc", required=True)
         c.add_argument("--contract", required=True)
-        c.add_argument("--beneficiary", required=True)
+        c.add_argument("--beneficiary", required=True, help="address, or comma-separated addresses")
+        c.add_argument("--proof-log", help="append JSON lines with every tx hash to this file")
         c.add_argument("--key-env", default="PROOFMINT_SUBMITTER_KEY")
         c.set_defaults(fn=fn)
         if name == "mine":
@@ -231,7 +312,9 @@ def main() -> None:
             c.add_argument("--submissions-per-epoch", type=float, default=4.0)
             c.add_argument("--max-temp", type=int, default=83, help="pause mining at this GPU temperature (C)")
             c.add_argument("--duty", type=float, default=1.0, help="fraction of time the GPU mines (0-1]")
-            c.add_argument("--block-tag", default="latest", help="use 'finalized' on BSC to ignore reorgable jobs")
+            c.add_argument("--block-tag", default="auto", help="'auto' = finalized on BSC (56/97), latest elsewhere")
+            c.add_argument("--rotate-seconds", type=float, default=30, help="switch beneficiary this often (multi-address)")
+            c.add_argument("--duration", type=float, default=0, help="stop after this many seconds (0 = run forever)")
             c.add_argument("--status-every", type=float, default=10)
 
     args = p.parse_args()

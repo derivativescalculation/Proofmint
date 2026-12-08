@@ -1,6 +1,7 @@
 """OpenCL Autolykos v2 engine: builds the table on the GPU and searches nonces."""
 from __future__ import annotations
 
+import gc
 import struct
 import time
 from dataclasses import dataclass
@@ -64,28 +65,75 @@ class GpuEngine:
         self.device = device
         self.table_size = table_size
         self.ctx = cl.Context([device])
-        self.queue = cl.CommandQueue(self.ctx)
         self.program = cl.Program(self.ctx, KERNEL_PATH.read_text()).build(options=["-cl-std=CL1.2"])
         self._gen = cl.Kernel(self.program, "gen_table")
         self._search = cl.Kernel(self.program, "search")
         self._hits = cl.Kernel(self.program, "hits")
 
+        self.max_out = 1024
+        self.table_height: int | None = None
+        self.batch = 1 << 20
+        self._alloc()
+
+    def _alloc(self) -> None:
         mf = cl.mem_flags
+        self.queue = cl.CommandQueue(self.ctx)
         self.chunks: list[cl.Buffer] = []
-        for c in range((table_size + CHUNK - 1) // CHUNK):
-            elems = min(CHUNK, table_size - c * CHUNK)
+        for c in range((self.table_size + CHUNK - 1) // CHUNK):
+            elems = min(CHUNK, self.table_size - c * CHUNK)
             self.chunks.append(cl.Buffer(self.ctx, mf.READ_WRITE, elems * ELEMENT_BYTES))
         dummy = cl.Buffer(self.ctx, mf.READ_ONLY, ELEMENT_BYTES)
         self._table_args = self.chunks + [dummy] * (MAX_CHUNKS - len(self.chunks))
-
-        self.max_out = 1024
         self._count = cl.Buffer(self.ctx, mf.READ_WRITE, 4)
         self._nonces = cl.Buffer(self.ctx, mf.WRITE_ONLY, 8 * self.max_out)
-        self.table_height: int | None = None
-        self.batch = 1 << 20
+
+    def close(self) -> None:
+        """Releases GPU memory now instead of waiting for garbage collection."""
+        try:
+            self.queue.finish()
+        except cl.Error:
+            pass
+        for buf in {id(b): b for b in self._table_args + [self._count, self._nonces]}.values():
+            try:
+                buf.release()
+            except cl.Error:
+                pass
+        self.chunks, self._table_args, self.table_height = [], [], None
+
+    def destroy(self) -> None:
+        """Releases buffers and the whole OpenCL context. The NVIDIA driver only fully
+        returns a large table's memory once its context is gone."""
+        self.close()
+        self._gen = self._search = self._hits = self.program = self.queue = self.ctx = None
+        gc.collect()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.destroy()
 
     # -- table ---------------------------------------------------------------------------------
-    def build_table(self, height: int, progress=None) -> float:
+    def build_table(self, height: int, progress=None, attempts: int = 6, log=None) -> float:
+        """Builds the table for `height`. On Windows, other applications can briefly hold enough
+        VRAM that the driver refuses the 2+ GiB table (MEM_OBJECT_ALLOCATION_FAILURE). That is
+        retried with backoff after reallocating all buffers. It is never ignored."""
+        for attempt in range(1, attempts + 1):
+            try:
+                return self._build_table(height, progress)
+            except (cl.MemoryError, cl.RuntimeError) as exc:
+                if attempt == attempts:
+                    raise
+                wait = min(2 ** attempt, 30)
+                if log:
+                    log(f"  GPU allocation failed ({exc.code if hasattr(exc, 'code') else exc}); retry {attempt}/{attempts - 1} in {wait}s")
+                self.close()
+                time.sleep(wait)
+                self._alloc()
+        raise AssertionError("unreachable")
+
+    def _build_table(self, height: int, progress=None) -> float:
+        self.table_height = None
         start = time.perf_counter()
         done = 0
         for c, buf in enumerate(self.chunks):

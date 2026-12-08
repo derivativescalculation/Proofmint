@@ -7,6 +7,7 @@ transactions. Never use a wallet holding real funds as the submitter key.
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,7 +30,7 @@ class Job:
 
 
 class Chain:
-    def __init__(self, rpc: str, contract: str, submitter_key: str | None = None, block_tag: str = "latest"):
+    def __init__(self, rpc: str, contract: str, submitter_key: str | None = None, block_tag: str = "auto"):
         self.w3 = Web3(Web3.HTTPProvider(rpc, request_kwargs={"timeout": 30}))
         if not self.w3.is_connected():
             raise ConnectionError(f"cannot reach RPC {rpc}")
@@ -38,16 +39,25 @@ class Chain:
         token = self.mining.functions.token().call()
         self.token = self.w3.eth.contract(token, abi=json.loads((ABI_DIR / "ProofToken.json").read_text()))
         self.chain_id = self.w3.eth.chain_id
-        self.block_tag = block_tag
+        # On BSC (56 mainnet, 97 testnet) jobs are read at the fast-finality "finalized" tag, so a
+        # challenge we mine against can't be reorganized away.
+        self.block_tag = ("finalized" if self.chain_id in (56, 97) else "latest") if block_tag == "auto" else block_tag
+        self._send_lock = threading.Lock()
         self.account = Account.from_key(submitter_key) if submitter_key else None
         f = self.mining.functions
         self.table_size = f.tableSize().call()
         self.epoch_length = f.epochLength().call()
         self.grace = f.submissionGrace().call()
+        self.genesis = f.genesis().call()
 
     # -- reads -----------------------------------------------------------------------------------
+    def started(self) -> bool:
+        return self.mining.functions.started().call(block_identifier=self.block_tag)
+
     def current_epoch(self) -> int:
-        return self.mining.functions.currentEpoch().call()
+        """Epoch by the latest block's clock, or -1 before the announced start time."""
+        now = self.now()
+        return -1 if now < self.genesis else (now - self.genesis) // self.epoch_length
 
     def last_opened(self) -> int:
         return self.mining.functions.lastOpenedEpoch().call(block_identifier=self.block_tag)
@@ -87,18 +97,19 @@ class Chain:
     def _send(self, fn, gas: int) -> dict:
         if self.account is None:
             raise RuntimeError("a submitter key is required to send transactions")
-        tx = fn.build_transaction(
-            {
-                "from": self.account.address,
-                "nonce": self.w3.eth.get_transaction_count(self.account.address, "pending"),
-                "gas": gas,
-                "gasPrice": self.w3.eth.gas_price,
-                "chainId": self.chain_id,
-            }
-        )
-        signed = self.account.sign_transaction(tx)
-        tx_hash = self.w3.eth.send_raw_transaction(signed.raw_transaction)
-        return self.w3.eth.wait_for_transaction_receipt(tx_hash, timeout=120)
+        with self._send_lock:  # one key, one nonce sequence: never send two transactions concurrently
+            tx = fn.build_transaction(
+                {
+                    "from": self.account.address,
+                    "nonce": self.w3.eth.get_transaction_count(self.account.address, "pending"),
+                    "gas": gas,
+                    "gasPrice": self.w3.eth.gas_price,
+                    "chainId": self.chain_id,
+                }
+            )
+            signed = self.account.sign_transaction(tx)
+            tx_hash = self.w3.eth.send_raw_transaction(signed.raw_transaction)
+            return self.w3.eth.wait_for_transaction_receipt(tx_hash, timeout=180)
 
     def open_epoch(self) -> dict:
         return self._send(self.mining.functions.openEpoch(), 200_000)

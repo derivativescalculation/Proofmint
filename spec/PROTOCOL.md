@@ -54,6 +54,7 @@ credits the beneficiary it was mined for.
 
 A submission `(epoch, beneficiary, tipBps, nonce, d)` is accepted iff all of these hold:
 
+0. Mining has started (`block.timestamp ≥ genesis`) and `epoch ≤ 2^31 − 1`.
 1. Epoch `epoch` was opened (it has a non-zero challenge).
 2. `block.timestamp < epochEnd(epoch) + submissionGrace`.
 3. `minDifficulty[epoch] <= d <= 2^128`, and `tipBps <= 10000`.
@@ -72,12 +73,28 @@ The epoch's `minDifficulty` exists only to cap how many submissions the chain pr
 
 ## 4. Epochs, challenge, difficulty floor
 
+- `genesis = startTime` (a deployment parameter; 0 means "at deployment"). Before it, `openEpoch`,
+  `submit` and `currentEpoch` revert with `NotStarted`. This allows a fair launch: the contract
+  address, source code and start time can be published before anyone can mine.
 - `epoch = (block.timestamp - genesis) / epochLength`. Epochs use timestamps, not block numbers,
   because BSC block times have changed several times through hard forks.
 - An epoch is opened by the first state-changing call in it (`submit` or `openEpoch`):
-  `challenge[e] = keccak256(challenge[lastOpened], entropy, e)`. `entropy` is a hash chain over
-  every accepted proof, so the challenge cannot be known before the epoch opens.
-- An epoch that was never opened (no activity) cannot be mined, and its emission is never minted.
+
+  ```
+  challenge[e] = keccak256(abi.encode(previousChallenge, entropy, e, blockhash(block.number - 1)))
+  ```
+
+  - `previousChallenge` is the last opened epoch's challenge. For the very first epoch it is
+    `keccak256(abi.encode(JOB_TAG, chainId, miningContract))`.
+  - `entropy` is a hash chain over every accepted proof:
+    `entropy = keccak256(abi.encode(entropy, keccak256(header ‖ nonce), hit))`.
+  - The parent block hash means nobody can compute the challenge before the opening block is built
+    (finding F-1).
+  - `EpochOpened(epoch, challenge, minDifficulty, entropy, parentBlockHash)` logs every input, so
+    anyone can re-derive the challenge.
+- An epoch that was never opened (no activity, or before a late first opening) cannot be mined, and
+  its emission is never minted.
+- Domain bounds (Autolykos v2 uses 31-bit values): `2^16 ≤ tableSize ≤ 2^31 − 1`, `epoch ≤ 2^31 − 1`.
 - `minDifficulty[e] = clamp(minDifficulty[last] * submissions[last] / targetSubmissions, ×½, ×2)`,
   halved once per idle epoch, never below `minDifficultyFloor`.
 - Reorgs: BSC has fast finality (a few seconds). Miners should read jobs with the `finalized`
@@ -94,7 +111,15 @@ The epoch's `minDifficulty` exists only to cap how many submissions the chain pr
 
 ## 6. Independent audit
 
-`python -m reference.audit --rpc … --contract …` re-verifies every `ProofInscribed` event in
-Python. It recomputes the header and hit, rejects duplicates, and checks per-account work, epoch
-totals, claimed amounts and total supply against the chain. It shares no code with the miner or
-the contracts.
+`python -m reference.audit --rpc … --contract … --deployment deployments/<chainId>.json [--js]`
+rebuilds the protocol state from raw events and block headers and checks it against the chain:
+
+- configuration against the deployment record;
+- every challenge, entropy step and difficulty retarget;
+- every proof's header, hit, difficulty range, submission window and uniqueness;
+- per-account and per-epoch work against storage;
+- every claim's timing and amount, and that each mint matches a claim and supply stays within the cap.
+
+`--js` recomputes every hit with the independent JavaScript implementation as well. The auditor is
+mutation-tested in `tests/test_integration_audit.py`. Implementations of the hit function are
+cross-checked on `vectors/autolykos2.json` (see `docs/SECURITY_REVIEW.md` §4).

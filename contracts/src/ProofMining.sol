@@ -11,7 +11,8 @@ import {Autolykos2} from "./lib/Autolykos2.sol";
 /// Mining model (see spec/PROTOCOL.md):
 ///  - Time is divided into fixed-length epochs (by block.timestamp, not block number, because BSC
 ///    block times change across hard forks). Each epoch emits a fixed reward set by the schedule.
-///  - Each epoch has a challenge that cannot be predicted before the epoch opens. A miner searches
+///  - Mining starts at an announced `startTime`. Each epoch has a challenge that mixes in the parent
+///    block hash at the moment the epoch opens, so nobody can compute it in advance. A miner searches
 ///    for a nonce whose Autolykos v2 hit over the job header is below 2^256 / d. The miner picks
 ///    the difficulty d, as long as d >= the epoch's minimum. A valid solution credits d units of work.
 ///  - When the epoch closes, its reward is split pro rata to credited work. Every hash has the same
@@ -29,6 +30,7 @@ contract ProofMining {
         uint64 halvingInterval; // epochs between reward halvings
         uint256 minDifficultyFloor; // lowest allowed per-solution difficulty
         uint64 targetSubmissions; // solutions per epoch the minimum difficulty steers toward
+        uint64 startTime; // unix time mining starts (0 = at deployment); epoch 0 begins here
     }
 
     struct EpochState {
@@ -41,6 +43,10 @@ contract ProofMining {
     bytes32 public constant JOB_TAG = keccak256("ProofMint.v1.job");
     uint256 public constant MAX_DIFFICULTY = 1 << 128;
     uint256 public constant MAX_TIP_BPS = 10_000;
+    /// @dev Autolykos v2 defines the table size N and the height h as 31-bit (Java Int) values.
+    uint256 public constant MAX_TABLE_SIZE = (1 << 31) - 1;
+    uint256 public constant MIN_TABLE_SIZE = 1 << 16;
+    uint256 public constant MAX_EPOCH = (1 << 31) - 1;
 
     ProofToken public immutable token;
     uint256 public immutable genesis;
@@ -58,11 +64,17 @@ contract ProofMining {
     mapping(bytes32 solutionKey => bool) public spent;
 
     uint256 public lastOpenedEpoch;
+    /// @notice True once the first epoch has been opened.
+    bool public started;
     bytes32 public entropy;
     /// @notice Sequential number of accepted proofs (the protocol's "inscription number").
     uint256 public proofCount;
 
-    event EpochOpened(uint256 indexed epoch, bytes32 challenge, uint256 minDifficulty);
+    /// @dev challenge = keccak256(abi.encode(previousChallenge, entropy, epoch, parentBlockHash)); the
+    ///      first epoch uses keccak256(abi.encode(JOB_TAG, chainid, this)) as its previous challenge.
+    event EpochOpened(
+        uint256 indexed epoch, bytes32 challenge, uint256 minDifficulty, bytes32 entropy, bytes32 parentBlockHash
+    );
     event ProofInscribed(
         uint256 indexed proofId,
         uint256 indexed epoch,
@@ -76,6 +88,8 @@ contract ProofMining {
     event Claimed(uint256 indexed epoch, address indexed account, uint256 amount);
 
     error InvalidConfig();
+    error NotStarted();
+    error EpochOutOfRange();
     error EpochNotOpen();
     error SubmissionWindowClosed();
     error DifficultyOutOfRange();
@@ -89,11 +103,12 @@ contract ProofMining {
 
     constructor(Config memory c) {
         if (
-            c.epochLength == 0 || c.halvingInterval == 0 || c.tableSize == 0 || c.targetSubmissions == 0
-                || c.minDifficultyFloor == 0 || c.minDifficultyFloor > MAX_DIFFICULTY || c.initialEpochReward == 0
+            c.epochLength == 0 || c.halvingInterval == 0 || c.targetSubmissions == 0 || c.minDifficultyFloor == 0
+                || c.minDifficultyFloor > MAX_DIFFICULTY || c.initialEpochReward == 0 || c.tableSize < MIN_TABLE_SIZE
+                || c.tableSize > MAX_TABLE_SIZE || (c.startTime != 0 && c.startTime < block.timestamp)
         ) revert InvalidConfig();
 
-        genesis = block.timestamp;
+        genesis = c.startTime == 0 ? block.timestamp : c.startTime;
         epochLength = c.epochLength;
         submissionGrace = c.submissionGrace;
         tableSize = c.tableSize;
@@ -104,10 +119,6 @@ contract ProofMining {
 
         // Sum over all epochs of (R >> (e / H)) is at most 2 * R * H, so the cap can never block a claim.
         token = new ProofToken(2 * c.initialEpochReward * c.halvingInterval);
-
-        bytes32 challenge = keccak256(abi.encode(JOB_TAG, block.chainid, address(this), blockhash(block.number - 1)));
-        _epochs[0] = EpochState(challenge, c.minDifficultyFloor, 0, 0);
-        emit EpochOpened(0, challenge, c.minDifficultyFloor);
     }
 
     // ----------------------------------------------------------------------------------------
@@ -123,6 +134,7 @@ contract ProofMining {
     /// @param tipBps share of the credited work paid to `msg.sender` (the relayer); bound into the header
     function submit(uint256 epoch, address beneficiary, uint16 tipBps, uint64 nonce, uint256 difficulty) external {
         _sync();
+        if (epoch > MAX_EPOCH) revert EpochOutOfRange();
         EpochState storage es = _epochs[epoch];
         bytes32 challenge = es.challenge;
         if (challenge == bytes32(0)) revert EpochNotOpen();
@@ -176,6 +188,7 @@ contract ProofMining {
     // ----------------------------------------------------------------------------------------
 
     function currentEpoch() public view returns (uint256) {
+        if (block.timestamp < genesis) revert NotStarted();
         return (block.timestamp - genesis) / epochLength;
     }
 
@@ -218,11 +231,18 @@ contract ProofMining {
         return keccak256(abi.encode(JOB_TAG, block.chainid, address(this), epoch, challenge, beneficiary, tipBps));
     }
 
-    /// @dev Opens the current epoch. Its challenge mixes the previous challenge with entropy from every
-    ///      accepted solution, so nobody can know it before the epoch starts. The minimum difficulty
-    ///      retargets toward `targetSubmissions`, moving at most 2x per epoch and halving for each idle epoch.
+    /// @dev Opens the current epoch. Its challenge mixes the previous challenge, a hash chain over every
+    ///      accepted proof, and the parent block hash. Nobody can compute it before the block that opens
+    ///      the epoch is built. The minimum difficulty retargets toward `targetSubmissions`, moving at most
+    ///      2x per epoch and halving for each idle epoch. Every proof is >= the minimum, so the next
+    ///      minimum never exceeds max(totalWork / targetSubmissions, previous minimum / 2).
     function _sync() internal {
         uint256 current = currentEpoch();
+        if (!started) {
+            started = true;
+            _open(current, minDifficultyFloor, keccak256(abi.encode(JOB_TAG, block.chainid, address(this))));
+            return;
+        }
         uint256 last = lastOpenedEpoch;
         if (current == last) return;
 
@@ -239,10 +259,14 @@ contract ProofMining {
         }
         if (next < minDifficultyFloor) next = minDifficultyFloor;
         if (next > MAX_DIFFICULTY) next = MAX_DIFFICULTY;
+        _open(current, next, prev.challenge);
+    }
 
-        bytes32 challenge = keccak256(abi.encode(prev.challenge, entropy, current));
-        _epochs[current] = EpochState(challenge, next, 0, 0);
-        lastOpenedEpoch = current;
-        emit EpochOpened(current, challenge, next);
+    function _open(uint256 epoch, uint256 minDifficulty, bytes32 previousChallenge) internal {
+        bytes32 parent = blockhash(block.number - 1);
+        bytes32 challenge = keccak256(abi.encode(previousChallenge, entropy, epoch, parent));
+        _epochs[epoch] = EpochState(challenge, minDifficulty, 0, 0);
+        lastOpenedEpoch = epoch;
+        emit EpochOpened(epoch, challenge, minDifficulty, entropy, parent);
     }
 }
