@@ -109,11 +109,13 @@ def events_from_receipts(w3, mining, token, tx_files: list[Path], lots=None):
                 h = json.loads(line).get("tx")
                 if h and h not in hashes:
                     hashes.append(h)
-    found = {"EpochOpened": [], "ProofInscribed": [], "Claimed": [], "Transfer": [], "LotTransfer": []}
+    found = {"EpochOpened": [], "ProofInscribed": [], "Claimed": [], "MiningFee": [], "Transfer": [], "LotTransfer": []}
     found.update({n: [] for n in LOT_EVENTS})
     for h in hashes:
         rc = w3.eth.get_transaction_receipt(h)
-        for name in ("EpochOpened", "ProofInscribed", "Claimed"):
+        for name in ("EpochOpened", "ProofInscribed", "Claimed", "MiningFee"):
+            if not any(x.get("name") == name for x in mining.abi):
+                continue
             found[name] += [e for e in getattr(mining.events, name)().process_receipt(rc, errors=DISCARD)
                             if e.address == mining.address]
         found["Transfer"] += [e for e in token.events.Transfer().process_receipt(rc, errors=DISCARD)
@@ -127,7 +129,7 @@ def events_from_receipts(w3, mining, token, tx_files: list[Path], lots=None):
     return found, len(hashes)
 
 
-def audit_lots(r, token, lots, claims, mints, ev, accounts_hint=()) -> dict:
+def audit_lots(r, token, lots, claims, mints, ev, accounts_hint=(), fees=(), fee_recipient=None) -> dict:
     """Independently reconstructs mining-lot accounting from raw events, in chain order, and checks it
     against contract state:
       - every Claimed is matched by a Credited (same tx, epoch, account, amount), and every mint goes to
@@ -144,7 +146,11 @@ def audit_lots(r, token, lots, claims, mints, ev, accounts_hint=()) -> dict:
 
     r.ok(sorted(map(key, claims)) == sorted(map(key, ev["Credited"])),
          "Claimed and Credited events differ: some entitlement is not backed by a verified claim (or vice versa)")
-    r.ok(all(t.args.to == lots.address for t in mints), "a PROOF mint went somewhere other than MiningLots")
+    fee_mints = sorted((bytes(t.transactionHash), t.args.value) for t in mints if t.args.to != lots.address)
+    r.ok(all(t.args.to in (lots.address, fee_recipient) for t in mints),
+         "a PROOF mint went somewhere other than MiningLots or the mining-fee recipient")
+    r.ok(fee_mints == sorted((bytes(f.transactionHash), f.args.fee) for f in fees),
+         "mints outside MiningLots do not match the MiningFee events one to one")
 
     tagged = []
     for kind in ("Credited", "LotIssued", "Withdrawn", "Redeemed", "LotTransfer"):
@@ -216,7 +222,7 @@ def audit_lots(r, token, lots, claims, mints, ev, accounts_hint=()) -> dict:
 
 
 
-def check_completeness(r, mining, token, opened, proofs, claims, mints) -> None:
+def check_completeness(r, mining, token, opened, proofs, claims, mints, fees=()) -> None:
     """Proves no event was missed, using contract state: proofs are numbered 1..proofCount, every epoch
     with a challenge has an EpochOpened event, epoch totals match, and supply equals the sum of mints."""
     f = mining.functions
@@ -229,8 +235,8 @@ def check_completeness(r, mining, token, opened, proofs, claims, mints) -> None:
         n = sum(1 for p in proofs if p.args.epoch == e)
         r.ok(st[3] == n, f"epoch {e}: {st[3]} submissions on chain, {n} ProofInscribed events found")
     supply = token.functions.totalSupply().call()
-    r.ok(supply == sum(c.args.amount for c in claims) == sum(t.args.value for t in mints),
-         "supply, Claimed events and mint Transfers disagree: an event is missing")
+    r.ok(supply == sum(c.args.amount for c in claims) + sum(x.args.fee for x in fees) == sum(t.args.value for t in mints),
+         "supply, Claimed + MiningFee events and mint Transfers disagree: an event is missing")
 
 
 def js_hits(queries: list[dict]) -> list[int]:
@@ -279,6 +285,11 @@ def main() -> None:
         halvingInterval=f.halvingInterval().call(), minDifficultyFloor=f.minDifficultyFloor().call(),
         targetSubmissions=f.targetSubmissions().call(),
     )
+    has_fee = any(x.get("name") == "feeBps" for x in m.abi)
+    try:  # deployments before the mining fee have neither getter
+        cfg["feeBps"], cfg["feeRecipient"] = (f.feeBps().call(), f.feeRecipient().call()) if has_fee else (0, ZERO)
+    except Exception:
+        cfg["feeBps"], cfg["feeRecipient"] = 0, ZERO
     r = Report()
     head = w3.eth.block_number
     dep = json.loads(args.deployment.read_text()) if args.deployment else None
@@ -297,6 +308,10 @@ def main() -> None:
             elif k in ("tokenName", "tokenSymbol"):
                 actual = tok.functions.name().call() if k == "tokenName" else tok.functions.symbol().call()
                 r.ok(actual == v, f"token {k}: chain {actual!r} != record {v!r}")
+            elif k == "feeRecipient":
+                r.ok(Web3.to_checksum_address(cfg["feeRecipient"]) == Web3.to_checksum_address(v), f"feeRecipient: chain {cfg['feeRecipient']} != record {v}")
+            elif k == "feeBps":
+                r.ok(cfg["feeBps"] == int(v), f"feeBps: chain {cfg['feeBps']} != record {v}")
             elif k == "startTime":
                 if int(v):
                     r.ok(cfg["genesis"] == int(v), f"genesis {cfg['genesis']} != startTime {v}")
@@ -321,18 +336,19 @@ def main() -> None:
         found, ntx = events_from_receipts(w3, m, tok, [Path(x) for x in args.tx_files.split(",")], lots)
         if lots is not None:
             lots_ev = {k: found[k] for k in (*LOT_EVENTS, "LotTransfer")}
-        opened, proofs, claims = found["EpochOpened"], found["ProofInscribed"], found["Claimed"]
+        opened, proofs, claims, fees = found["EpochOpened"], found["ProofInscribed"], found["Claimed"], found["MiningFee"]
         mints = [t for t in found["Transfer"] if t.args["from"] == ZERO]
         print(f"  events read from {ntx} transaction receipts (no eth_getLogs)")
     else:
         opened = get_logs(ev(ml, "EpochOpened"), start, head, args.log_step)
         proofs = get_logs(ev(ml, "ProofInscribed"), start, head, args.log_step)
         claims = get_logs(ev(ml, "Claimed"), start, head, args.log_step)
+        fees = get_logs(ev(ml, "MiningFee"), start, head, args.log_step) if cfg["feeBps"] else []
         mints = [t for t in get_logs(ev(tokl, "Transfer"), start, head, args.log_step) if t.args["from"] == ZERO]
         if lots is not None:
             lots_ev = {n: get_logs([getattr(lots.events, n)], start, head, args.log_step) for n in LOT_EVENTS}
             lots_ev["LotTransfer"] = get_logs([lots.events.Transfer], start, head, args.log_step)
-    check_completeness(r, m, tok, opened, proofs, claims, mints)
+    check_completeness(r, m, tok, opened, proofs, claims, mints, fees)
     stream = sorted(opened + proofs, key=lambda e: (e.blockNumber, e.logIndex))
 
     blocks: dict[int, dict] = {}
@@ -428,20 +444,31 @@ def main() -> None:
         r.ok((e, acct) not in claimed_pairs, f"epoch {e} {acct}: claimed twice")
         claimed_pairs.add((e, acct))
         r.ok(block(c.blockNumber)["timestamp"] >= epoch_end(e) + cfg["submissionGrace"], f"epoch {e} {acct}: claimed before its window closed")
-        expect = reward(e) * work[(e, acct)] // total[e] if total[e] else 0
-        r.ok(amt == expect, f"epoch {e} {acct}: claimed {amt}, expected {expect}")
-        per_epoch[e] += amt
+        share = reward(e) * work[(e, acct)] // total[e] if total[e] else 0
+        fee = share * cfg["feeBps"] // 10_000
+        r.ok(amt == share - fee, f"epoch {e} {acct}: claimed {amt}, expected {share - fee} (share {share} minus fee {fee})")
+        paid = [x for x in fees if x.args.epoch == e and x.args.account == acct]
+        if fee:
+            r.ok(len(paid) == 1 and paid[0].args.fee == fee and paid[0].args.recipient == cfg["feeRecipient"]
+                 and bytes(paid[0].transactionHash) == bytes(c.transactionHash),
+                 f"epoch {e} {acct}: mining fee {fee} to {cfg['feeRecipient']} not paid exactly once in the claim transaction")
+        else:
+            r.ok(not paid, f"epoch {e} {acct}: unexpected MiningFee event")
+        per_epoch[e] += share
     for e, s in per_epoch.items():
         r.ok(s <= reward(e), f"epoch {e}: claims {s} exceed the epoch reward {reward(e)}")
     minted = sum(t.args.value for t in mints)
     supply = tok.functions.totalSupply().call()
-    r.ok(minted == sum(c.args.amount for c in claims), "mints that are not matched by Claimed events")
+    fee_total = sum(x.args.fee for x in fees)
+    r.ok(len(fees) == sum(1 for x in fees if (x.args.epoch, x.args.account) in claimed_pairs), "MiningFee event without a matching claim")
+    r.ok(minted == sum(c.args.amount for c in claims) + fee_total, "mints that are not matched by Claimed and MiningFee events")
     r.ok(supply == minted and supply <= cap, f"total supply {supply} vs mints {minted}, cap {cap}")
 
-    lot_summary = audit_lots(r, tok, lots, claims, mints, lots_ev) if lots is not None else None
+    lot_summary = audit_lots(r, tok, lots, claims, mints, lots_ev, fees=fees, fee_recipient=cfg["feeRecipient"]) if lots is not None else None
     if lot_summary:
         print(f"  lots: {lot_summary}")
-    print(f"audited {len(opened)} epochs opened, {len(proofs)} proofs, {len(claims)} claims; "
+    print(f"audited {len(opened)} epochs opened, {len(proofs)} proofs, {len(claims)} claims, "
+          f"mining fee {cfg['feeBps'] / 100:g}% ({Web3.from_wei(fee_total, 'ether')} to {cfg['feeRecipient']}); "
           f"supply {Web3.from_wei(supply, 'ether')} {tok.functions.symbol().call()} of cap {Web3.from_wei(cap, 'ether')}; {r.checks} checks")
     print("RESULT:", "OK - every proof, challenge, claim and mint independently re-derived" if not r.errors else f"{len(r.errors)} ERRORS")
     sys.exit(1 if r.errors else 0)

@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
 from eth_account import Account
 from web3 import Web3
+from web3.exceptions import TimeExhausted
 from web3.middleware import ExtraDataToPOAMiddleware
 
 from reference.protocol import job_header
@@ -173,7 +175,21 @@ class Chain:
             )
             signed = self.account.sign_transaction(tx)
             tx_hash = self.w3.eth.send_raw_transaction(signed.raw_transaction)
-            return self.w3.eth.wait_for_transaction_receipt(tx_hash, timeout=180)
+            return self.wait_receipt(tx_hash)
+
+    def wait_receipt(self, tx_hash, timeout: float = 180) -> dict:
+        """Waits for a receipt, retrying transient RPC errors: some endpoints answer a lookup of a just-sent
+        transaction with an error instead of "not found", and the transaction is already on its way."""
+        deadline = time.time() + timeout
+        while True:
+            try:
+                return self.w3.eth.wait_for_transaction_receipt(tx_hash, timeout=max(1.0, deadline - time.time()))
+            except TimeExhausted:
+                raise
+            except Exception:
+                if time.time() >= deadline:
+                    raise
+                time.sleep(1.0)
 
     def open_epoch(self) -> dict:
         return self._send(self.mining.functions.openEpoch(), 200_000)

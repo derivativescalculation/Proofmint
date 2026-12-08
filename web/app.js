@@ -502,7 +502,7 @@
       ${hasLots ? stat("Entitlement", `${tok(m.lots.entitlement, 2)} <span class="faint">${s}</span>`, "not yet in lots") + stat("Lots", owned.lots.length, `${tok(BigInt(st.cfg.lotSize) * BigInt(owned.lots.length), 2)} ${s}`) : ""}</section>`;
     if (cl.claimable.length) {
       h += `<div class="mt">${panel("Rewards ready", `<div class="panel-b inline" style="justify-content:space-between">
-        <span class="muted">${cl.claimable.length} settled epoch${cl.claimable.length === 1 ? "" : "s"} · ~${tok(claimTotal, 4)} ${s}</span>
+        <span class="muted">${cl.claimable.length} settled epoch${cl.claimable.length === 1 ? "" : "s"} · ~${tok(claimTotal, 4)} ${s}${st.cfg.miningFeeBps ? ` after the ${st.cfg.miningFeeBps / 100}% mining fee` : ""}</span>
         <button class="btn primary" data-act="claim" data-epochs="${esc(cl.claimable.map((c) => c.epoch).join(","))}">Claim</button></div>`)}</div>`;
     }
     if (hasLots) {
@@ -563,6 +563,7 @@ python -m proofminer --backend auto mine \\
             <dt>Reward</dt><dd>${tok(c.initialEpochReward)} ${sym()} / epoch</dd>
             <dt>Halving</dt><dd>every ${Number(c.halvingInterval).toLocaleString("en-US")} epochs</dd>
             <dt>Cap</dt><dd>${tok(c.cap, 0)} ${sym()}</dd>
+            <dt>Mining fee</dt><dd>${c.miningFeeBps ? `${c.miningFeeBps / 100}% of rewards to the treasury` : "none"}</dd>
             <dt>GPU memory</dt><dd>${(c.tableSize * 31 / 2 ** 30).toFixed(1)} GiB table</dd>
             ${c.contracts.MiningLots ? `<dt>Lot size</dt><dd>${tok(c.lotSize)} ${sym()}</dd>` : ""}</dl></div>`)}
           ${panel("Estimate", `<form data-form="profit" class="panel-b">

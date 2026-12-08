@@ -106,8 +106,13 @@ The epoch's `minDifficulty` exists only to cap how many submissions the chain pr
 - `epochReward(e) = initialEpochReward >> (e / halvingInterval)` *(placeholder schedule)*.
 - Token cap = `2 × initialEpochReward × halvingInterval`. This is an upper bound on the whole
   schedule, so the cap can never block a claim. `ProofToken` also enforces the cap itself.
-- After `epochEnd(e) + submissionGrace`, anyone can call `claim(e, account)`. It mints
-  `epochReward(e) × workOf[e][account] / totalWork[e]` to `account`, rounded down. Dust is never minted.
+- After `epochEnd(e) + submissionGrace`, anyone can call `claim(e, account)`. The account's share is
+  `share = epochReward(e) × workOf[e][account] / totalWork[e]`, rounded down. Dust is never minted.
+- **Mining fee.** `fee = share × feeBps / 10000`, rounded down, is minted to the immutable `feeRecipient`
+  (event `MiningFee(epoch, account, recipient, fee)`). The miner receives `share − fee` (event
+  `Claimed(epoch, account, share − fee)`), minted to the account, or to MiningLots and credited when lots
+  are enabled. `feeBps` is fixed at deployment and can be at most 1,000 (10%). The launch uses 200 (2%) to
+  the treasury wallet. The fee does not change emission: fee plus miner amounts equal the epoch reward.
 
 ## 6. Independent audit
 

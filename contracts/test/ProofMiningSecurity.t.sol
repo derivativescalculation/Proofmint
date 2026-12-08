@@ -34,7 +34,7 @@ contract ProofMiningSecurityTest is Test {
                 startTime: 0,
                 tokenName: "ProofMint",
                 tokenSymbol: "PROOF",
-                lotSize: 0
+                lotSize: 0, feeRecipient: address(0), feeBps: 0
         });
     }
 

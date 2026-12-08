@@ -81,7 +81,8 @@ def deploy_system(w3: Web3, acct, preset: str, treasury_owner: str, start_time: 
                   launch: bool = False) -> dict:
     chain = w3.eth.chain_id
     cap = None if chain in core.LOCAL_CHAINS else Web3.to_wei(0.003, "ether")
-    rec = core.deploy(w3, acct, preset, start_time, max_cost_wei=cap, launch=launch)
+    # The mining fee (if the preset has one) goes to the treasury owner's wallet.
+    rec = core.deploy(w3, acct, preset, start_time, max_cost_wei=cap, launch=launch, fee_recipient=treasury_owner)
     mining = w3.eth.contract(rec["ProofMining"], abi=artifact("ProofMining")["abi"])
     lots = mining.functions.lots().call()
     if int(lots, 16) == 0:

@@ -31,7 +31,7 @@ CREATE INDEX IF NOT EXISTS ev_name ON events(contract, name);
 """
 # contract key -> (abi name, events to index)
 CONTRACTS = {
-    "mining": ("ProofMining", ["EpochOpened", "ProofInscribed", "Claimed"]),
+    "mining": ("ProofMining", ["EpochOpened", "ProofInscribed", "Claimed", "MiningFee"]),
     "token": ("ProofToken", ["Transfer"]),
     "lots": ("MiningLots", ["Credited", "LotIssued", "Redeemed", "Withdrawn", "Transfer"]),
     "market": ("ProofMarket", ["OrderPlaced", "OrderClosed", "Trade"]),

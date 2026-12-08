@@ -15,6 +15,7 @@ contract LaunchParametersTest is Test {
 
     uint256 internal constant R = 300 ether;
     uint256 internal constant H = 35_000;
+    address internal constant TREASURY = 0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6; // treasury wallet
 
     function setUp() public {
         vm.warp(1_800_000_000);
@@ -23,7 +24,7 @@ contract LaunchParametersTest is Test {
                 epochLength: 3600, submissionGrace: 600, tableSize: 1 << 26, initialEpochReward: R,
                 halvingInterval: uint64(H), minDifficultyFloor: 1 << 28, targetSubmissions: 200,
                 startTime: uint64(block.timestamp + 48 hours), tokenName: "ProofMint", tokenSymbol: "PROOF",
-                lotSize: 10 ether
+                lotSize: 10 ether, feeRecipient: TREASURY, feeBps: 200
             })
         );
         token = mining.token();
@@ -76,6 +77,12 @@ contract LaunchParametersTest is Test {
         assertLe(total, token.cap());
         assertGt(total, token.cap() - 1 ether); // rounding loss is negligible (< 1 PROOF)
         emit log_named_uint("total mintable (wei)", total);
+    }
+
+    function test_twoPercentMiningFeeToTreasuryWallet() public view {
+        assertEq(mining.feeBps(), 200);
+        assertEq(mining.feeRecipient(), TREASURY);
+        assertEq(mining.MAX_FEE_BPS(), 1_000);
     }
 
     function test_lotPlaceholderIs10Proof() public view {

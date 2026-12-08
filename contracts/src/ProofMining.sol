@@ -35,6 +35,8 @@ contract ProofMining {
         string tokenName; // "ProofMint" for $PROOF; test deployments use a distinct name
         string tokenSymbol; // "PROOF" for $PROOF; test deployments use a distinct symbol
         uint256 lotSize; // 0 = claims mint PROOF to the account; > 0 = claims credit MiningLots (lots of this size)
+        address feeRecipient; // receives the mining fee as PROOF (required when feeBps > 0)
+        uint16 feeBps; // share of every claimed reward minted to feeRecipient (at most MAX_FEE_BPS)
     }
 
     struct EpochState {
@@ -51,6 +53,7 @@ contract ProofMining {
     uint256 public constant MAX_TABLE_SIZE = (1 << 31) - 1;
     uint256 public constant MIN_TABLE_SIZE = 1 << 16;
     uint256 public constant MAX_EPOCH = (1 << 31) - 1;
+    uint256 public constant MAX_FEE_BPS = 1_000; // hard ceiling: 10%
 
     ProofToken public immutable token;
     /// @notice Mining-lot receipts, or address(0) when lots are disabled (`lotSize == 0`).
@@ -63,6 +66,8 @@ contract ProofMining {
     uint256 public immutable halvingInterval;
     uint256 public immutable minDifficultyFloor;
     uint256 public immutable targetSubmissions;
+    address public immutable feeRecipient;
+    uint256 public immutable feeBps;
 
     mapping(uint256 epoch => EpochState) internal _epochs;
     mapping(uint256 epoch => mapping(address account => uint256)) public workOf;
@@ -91,7 +96,8 @@ contract ProofMining {
         uint16 tipBps,
         uint256 hit
     );
-    event Claimed(uint256 indexed epoch, address indexed account, uint256 amount);
+    event Claimed(uint256 indexed epoch, address indexed account, uint256 amount); // amount = miner's share, net of the fee
+    event MiningFee(uint256 indexed epoch, address indexed account, address indexed recipient, uint256 fee);
 
     error InvalidConfig();
     error NotStarted();
@@ -112,7 +118,8 @@ contract ProofMining {
             c.epochLength == 0 || c.halvingInterval == 0 || c.targetSubmissions == 0 || c.minDifficultyFloor == 0
                 || c.minDifficultyFloor > MAX_DIFFICULTY || c.initialEpochReward == 0 || c.tableSize < MIN_TABLE_SIZE
                 || c.tableSize > MAX_TABLE_SIZE || (c.startTime != 0 && c.startTime < block.timestamp)
-                || bytes(c.tokenName).length == 0 || bytes(c.tokenSymbol).length == 0
+                || bytes(c.tokenName).length == 0 || bytes(c.tokenSymbol).length == 0 || c.feeBps > MAX_FEE_BPS
+                || (c.feeBps != 0 && c.feeRecipient == address(0))
         ) revert InvalidConfig();
 
         genesis = c.startTime == 0 ? block.timestamp : c.startTime;
@@ -123,6 +130,8 @@ contract ProofMining {
         halvingInterval = c.halvingInterval;
         minDifficultyFloor = c.minDifficultyFloor;
         targetSubmissions = c.targetSubmissions;
+        feeRecipient = c.feeRecipient;
+        feeBps = c.feeBps;
 
         // Sum over all epochs of (R >> (e / H)) is at most 2 * R * H, so the cap can never block a claim.
         token = new ProofToken(c.tokenName, c.tokenSymbol, 2 * c.initialEpochReward * c.halvingInterval);
@@ -174,15 +183,23 @@ contract ProofMining {
     // ----------------------------------------------------------------------------------------
 
     /// @notice Settles `account`'s pro-rata share of a finalized epoch. Anyone may call it for any account.
-    ///         Without lots the PROOF is minted to `account`; with lots it is minted to MiningLots and
+    ///         `feeBps` of the share is minted to `feeRecipient` (rounded down); the rest is the miner's.
+    ///         Without lots the miner's PROOF is minted to `account`; with lots it is minted to MiningLots and
     ///         credited to `account`, who then chooses lots (`issueLots`) or PROOF (`withdraw`).
+    ///         Returns the miner's amount (net of the fee).
     function claim(uint256 epoch, address account) public returns (uint256 amount) {
         if (block.timestamp < epochEnd(epoch) + submissionGrace) revert EpochNotFinal();
         if (claimed[epoch][account]) revert AlreadyClaimed();
         uint256 work = workOf[epoch][account];
         if (work == 0) revert NothingToClaim();
         claimed[epoch][account] = true;
-        amount = Math.mulDiv(epochReward(epoch), work, _epochs[epoch].totalWork);
+        uint256 share = Math.mulDiv(epochReward(epoch), work, _epochs[epoch].totalWork);
+        uint256 fee = share * feeBps / 10_000;
+        amount = share - fee;
+        if (fee != 0) {
+            token.mint(feeRecipient, fee);
+            emit MiningFee(epoch, account, feeRecipient, fee);
+        }
         if (address(lots) == address(0)) {
             token.mint(account, amount);
         } else {
@@ -228,11 +245,13 @@ contract ProofMining {
         return _jobHeader(epoch, challenge, beneficiary, tipBps);
     }
 
-    /// @notice Reward `account` would receive for `epoch` if the epoch closed with the current work totals.
+    /// @notice Reward `account` would receive for `epoch` (net of the mining fee) if the epoch closed with the
+    ///         current work totals.
     function pendingReward(uint256 epoch, address account) external view returns (uint256) {
         uint256 total = _epochs[epoch].totalWork;
         if (total == 0 || claimed[epoch][account]) return 0;
-        return Math.mulDiv(epochReward(epoch), workOf[epoch][account], total);
+        uint256 share = Math.mulDiv(epochReward(epoch), workOf[epoch][account], total);
+        return share - share * feeBps / 10_000;
     }
 
     // ----------------------------------------------------------------------------------------

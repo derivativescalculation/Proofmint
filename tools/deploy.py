@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "miner"))
 from proofminer.keyenv import load_key  # noqa: E402
 
+LAUNCH_FEE_BPS = 200  # 2% of every claimed mining reward to the treasury wallet (owner decision, 2026-12-08)
 PRESETS = {
     # Fast epochs for local end-to-end testing.
     "devnet": dict(epochLength=120, submissionGrace=30, tableSize=1 << 26, initialEpochReward=50 * 10**18,
@@ -35,7 +36,7 @@ PRESETS = {
                halvingInterval=1000, minDifficultyFloor=1, targetSubmissions=1_000_000, startDelay=0),
     "ci-lots": dict(epochLength=60, submissionGrace=20, tableSize=1 << 26, initialEpochReward=50 * 10**18,
                     halvingInterval=1000, minDifficultyFloor=1, targetSubmissions=1_000_000, startDelay=0,
-                    lotSize=5 * 10**17),
+                    lotSize=5 * 10**17, feeBps=200),
     # BSC testnet end-to-end validation: short epochs so a session sees several epochs and claims.
     "testnet-e2e": dict(epochLength=300, submissionGrace=90, tableSize=1 << 26, initialEpochReward=100 * 10**18,
                         halvingInterval=100_000, minDifficultyFloor=1 << 26, targetSubmissions=50, startDelay=60),
@@ -52,10 +53,11 @@ PRESETS = {
     # 200 target proofs per epoch, mining starts 48 h after deployment. Requires --launch to deploy.
     "mainnet-launch": dict(epochLength=3600, submissionGrace=600, tableSize=1 << 26, initialEpochReward=300 * 10**18,
                            halvingInterval=35_000, minDifficultyFloor=1 << 28, targetSubmissions=200,
-                           startDelay=48 * 3600, tokenName="ProofMint", tokenSymbol="PROOF", lotSize=10 * 10**18),
+                           startDelay=48 * 3600, tokenName="ProofMint", tokenSymbol="PROOF", lotSize=10 * 10**18, feeBps=LAUNCH_FEE_BPS),
 }
 LAUNCH_PRESETS = {"mainnet-launch"}
-DEFAULT_IDENTITY = {"tokenName": "ProofMint", "tokenSymbol": "PROOF", "lotSize": 0}
+DEFAULT_IDENTITY = {"tokenName": "ProofMint", "tokenSymbol": "PROOF", "lotSize": 0,
+                    "feeRecipient": "0x0000000000000000000000000000000000000000", "feeBps": 0}
 
 # Which presets may be deployed on which chains. BSC mainnet (56) only accepts the labelled test token;
 # there is deliberately no $PROOF launch preset until tokenomics and an external audit are complete.
@@ -87,20 +89,25 @@ def check_cost(chain_id: int, gas: int, gas_price: int, max_cost_wei: int | None
     return cost
 
 FIELDS = ["epochLength", "submissionGrace", "tableSize", "initialEpochReward", "halvingInterval",
-          "minDifficultyFloor", "targetSubmissions", "startTime", "tokenName", "tokenSymbol", "lotSize"]
+          "minDifficultyFloor", "targetSubmissions", "startTime", "tokenName", "tokenSymbol", "lotSize",
+          "feeRecipient", "feeBps"]
 
 
 def deploy(w3: Web3, account, preset: str, start_time: int | None = None, max_cost_wei: int | None = None,
-           dry_run: bool = False, launch: bool = False) -> dict:
+           dry_run: bool = False, launch: bool = False, fee_recipient: str | None = None) -> dict:
     check_allowed(w3.eth.chain_id, preset)
     if preset in LAUNCH_PRESETS and not (launch or dry_run):
         raise DeployRefused(f"'{preset}' deploys the real, immutable $PROOF contracts: pass --launch to confirm")
+    if preset in LAUNCH_PRESETS and PRESETS[preset].get("feeBps") and not fee_recipient:
+        raise DeployRefused(f"'{preset}' has a mining fee: pass --fee-recipient (the treasury wallet)")
     art = json.loads((ROOT / "contracts/out/ProofMining.sol/ProofMining.json").read_text())
     p = {**DEFAULT_IDENTITY, **PRESETS[preset]}
     delay = p.pop("startDelay")
     if start_time is None:
         start_time = w3.eth.get_block("latest")["timestamp"] + delay if delay else 0
     cfg = {**p, "startTime": start_time}
+    if cfg["feeBps"]:  # local/CI presets default the fee recipient to the deployer
+        cfg["feeRecipient"] = Web3.to_checksum_address(fee_recipient or account.address)
     factory = w3.eth.contract(abi=art["abi"], bytecode=art["bytecode"]["object"])
     gas_price = w3.eth.gas_price
     tx = factory.constructor(tuple(cfg[k] for k in FIELDS)).build_transaction({
@@ -138,6 +145,7 @@ def main() -> None:
     p.add_argument("--max-cost-bnb", type=float, default=0.005, help="refuse if the deployment would cost more")
     p.add_argument("--force", action="store_true", help="overwrite an existing deployment record")
     p.add_argument("--launch", action="store_true", help="confirm deploying the real $PROOF launch preset")
+    p.add_argument("--fee-recipient", help="receives the mining fee (required for the launch preset)")
     args = p.parse_args()
 
     key = load_key("PROOFMINT_DEPLOYER_KEY") or sys.exit("set PROOFMINT_DEPLOYER_KEY (environment or .env)")
@@ -155,7 +163,8 @@ def main() -> None:
         sys.exit(f"refusing: {out} already exists (use --out or --force)")
     start = None if args.start_in is None else w3.eth.get_block("latest")["timestamp"] + args.start_in
     try:
-        record = deploy(w3, account, args.preset, start, Web3.to_wei(args.max_cost_bnb, "ether"), args.dry_run, args.launch)
+        record = deploy(w3, account, args.preset, start, Web3.to_wei(args.max_cost_bnb, "ether"), args.dry_run, args.launch,
+                        args.fee_recipient)
     except DeployRefused as exc:
         sys.exit(f"refusing: {exc}")
     if args.dry_run:

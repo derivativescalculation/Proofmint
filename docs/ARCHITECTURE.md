@@ -147,8 +147,8 @@ invisible balances in wallets, and no trustless escrow, and gain nothing. Instea
    the project's main risk.
 7. **Team / treasury allocation.** If any allocation exists, stream it per epoch from the
    contract (e.g. ≤5% of each epoch's emission to a public multisig) rather than premine it.
-   Better still, keep 100% mining and fund the company outside the token. The decision is
-   deferred to tokenomics; this contract currently implements 100% mining.
+   Decided (D-017): a 2% mining fee on every claim goes to the treasury wallet, streamed per epoch,
+   with no premine.
 8. **Distribution reality.** Windows Defender and most antivirus products flag crypto miners as
    PUA. Shipping requires EV code signing, reproducible builds, signed releases, and vendor
    submissions. Fake "ProofMint miner" malware will appear, so publish hashes and signatures.

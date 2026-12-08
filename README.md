@@ -37,7 +37,8 @@ These are verified against the contracts by `contracts/test/LaunchParameters.t.s
 
 | Parameter | Value |
 |---|---|
-| Max supply | 21,000,000 PROOF cap, 100% mined (no premine, no team allocation). Total mintable: 20,999,999.99999999999937 (halving round-down) |
+| Max supply | 21,000,000 PROOF cap, all of it issued through mining (no premine). Total mintable: 20,999,999.99999999999937 (halving round-down) |
+| Mining fee | 2% of every claimed reward to the treasury wallet; miners receive 98%. Fixed in the contract, at most 10% by construction |
 | Epoch | 1 hour, plus a 10-minute submission grace |
 | Epoch reward | 300 PROOF, halving every 35,000 epochs (~3.99 years); year 1: 2,629,800 PROOF if every epoch is mined |
 | Mining lot | **10 PROOF, a placeholder** (not final; set together with the tokenomics) |

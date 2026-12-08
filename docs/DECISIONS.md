@@ -89,3 +89,19 @@ and marketplace test suites. The existing mainnet tPROOF test deployments stay u
 ProofMint stays focused on Autolykos v2 GPU mining, on-chain proof verification, $PROOF with a fixed
 emission schedule, ERC-721 mining lots with redemption and direct withdrawal, and the native P2P
 marketplace. A permissionless asset launchpad was considered and is out of scope.
+
+## D-017 · 2% mining fee to the treasury wallet (2026-12-08)
+Owner decision. Every claimed mining reward pays 2% (`feeBps = 200`) to the treasury wallet
+`0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6`, minted as PROOF in the same transaction as the claim.
+Miners receive 98%. The fee rate and recipient are immutable, and the contract rejects any rate above
+10%. Emission and the cap are unchanged. The auditor re-derives every fee (`MiningFee` events) and
+treats any other mint as an error. This supersedes "100% mining" (README, ARCHITECTURE §7).
+
+## D-018 · Launch before the external audit (2026-12-08)
+Owner decision ("make it real, go live to public"). This supersedes D-015's gate. Launched with the
+internal review, 112 forge tests (unit, fuzz, invariant, reentrancy; 1 opt-in FFI suite skipped by default), Slither triage, the independent
+auditor, a 24-hour-class GPU stability programme, the bounded tPROOF mainnet run, and a full-system
+rehearsal on a BSC mainnet fork (`tools/launch_rehearsal.py`, `deployments/56-launch-rehearsal.json`).
+The site states plainly that the contracts are unaudited. The treasury owner and the deployer are the
+same hot wallet, at the owner's request (a Safe was recommended). An external audit remains open as D1.
+

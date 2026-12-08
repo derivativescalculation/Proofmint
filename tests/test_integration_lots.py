@@ -129,7 +129,10 @@ def test_state_after_scenario(chain):
     assert lots.functions.outstanding().call() == 45 - 3
     held = tok.functions.balanceOf(lots.address).call()
     assert held == 42 * L + lots.functions.progress(b).call()
-    assert tok.functions.totalSupply().call() == held + tok.functions.balanceOf(a).call() + tok.functions.balanceOf(b).call()
+    fee_to = chain["m"].functions.feeRecipient().call()  # the ci-lots preset charges a 2% mining fee
+    fees = tok.functions.balanceOf(fee_to).call()
+    assert tok.functions.totalSupply().call() == held + tok.functions.balanceOf(a).call() + tok.functions.balanceOf(b).call() + fees
+    assert 2 * 10**18 - 4 <= fees <= 2 * 10**18  # 2% of two epochs of 50 PROOF
     supply = tok.functions.totalSupply().call()
     assert 100 * 10**18 - 4 <= supply <= 100 * 10**18  # two epochs of 50, floor-rounding dust only
 
@@ -147,3 +150,20 @@ def test_audit_reconstructs_lots_from_receipts(chain, monkeypatch, tmp_path):
 @pytest.mark.parametrize("withheld", ["withdraw", "transfer", "redeem", "issueLots", "claim"])
 def test_audit_fails_when_an_event_is_withheld(chain, monkeypatch, tmp_path, withheld):
     assert _audit(chain, monkeypatch, "--tx-files", _txfile(tmp_path, skip=withheld)) == 1
+
+
+def test_audit_checks_the_mining_fee(chain, monkeypatch, capsys):
+    assert _audit(chain, monkeypatch) == 0
+    assert "mining fee 2%" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("field,value", [("feeBps", "100"), ("feeRecipient", "0x000000000000000000000000000000000000dEaD")])
+def test_audit_fails_on_a_wrong_fee_record(chain, monkeypatch, tmp_path, field, value):
+    rec = json.loads(Path(chain["rec"]).read_text())
+    rec["config"][field] = value
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps(rec))
+    monkeypatch.setattr(sys, "argv", ["audit", "--rpc", chain["rpc"], "--contract", chain["m"].address, "--deployment", str(bad)])
+    with pytest.raises(SystemExit) as ex:
+        audit.main()
+    assert ex.value.code == 1

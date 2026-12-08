@@ -35,7 +35,7 @@ contract LotMarketTest is Test {
             ProofMining.Config({
                 epochLength: 600, submissionGrace: 120, tableSize: 1 << 26, initialEpochReward: REWARD,
                 halvingInterval: 1000, minDifficultyFloor: 1, targetSubmissions: 1_000_000, startTime: 0,
-                tokenName: "ProofMint", tokenSymbol: "PROOF", lotSize: LOT
+                tokenName: "ProofMint", tokenSymbol: "PROOF", lotSize: LOT, feeRecipient: address(0), feeBps: 0
             })
         );
         token = mining.token();

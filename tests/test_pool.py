@@ -162,7 +162,7 @@ def test_pool_end_to_end(env):
     dist = pool.settle(0, env["payout"])
     assert dist is not None
     reward = int(dist["reward"])
-    assert reward == 50 * 10**18                                  # the pool did all the work in epoch 0
+    assert reward == 49 * 10**18                                  # all of epoch 0's 50 PROOF, less the 2% mining fee
     fee = reward * 100 // 10_000
     assert int(dist["fee"]) == fee
     pays = {k: int(v["amount"]) for k, v in dist["payouts"].items()}

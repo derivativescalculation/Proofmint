@@ -66,6 +66,10 @@ class Api:
                     "contracts": {k: v for k, v in system.items() if k in ("ProofMining", "ProofToken", "MiningLots", "ProofMarket", "LotMarket", "Treasury")},
                     "quotes": system.get("quotes", {}),
                     "notice": os.environ.get("PROOFMINT_NOTICE") or system.get("notice", "")}
+        try:  # deployments before the mining fee have no fee getters
+            self.cfg["miningFeeBps"], self.cfg["miningFeeRecipient"] = f.feeBps().call(), f.feeRecipient().call()
+        except Exception:
+            self.cfg["miningFeeBps"], self.cfg["miningFeeRecipient"] = 0, None
         lot_market = self._tl().c.get("LotMarket")
         erc20 = json.loads((ABI / "ProofToken.json").read_text())
         self.cfg["takerFeeBps"] = self.market.functions.takerFeeBps().call() if self.market else 0
