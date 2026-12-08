@@ -1,0 +1,825 @@
+/* ProofMint web app. Reads the public API (/api/*); every write is signed in the user's own wallet. */
+"use strict";
+(() => {
+  const E = window.ethers;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const view = $("#view");
+  const ONE = 10n ** 18n;
+
+  const ABI = {
+    mining: ["function claimMany(uint256[] epochList, address account) returns (uint256)"],
+    erc20: [
+      "function approve(address spender, uint256 amount) returns (bool)",
+      "function allowance(address owner, address spender) view returns (uint256)",
+      "function balanceOf(address) view returns (uint256)",
+    ],
+    lots: [
+      "function issueLots(uint256 maxLots) returns (uint256 firstId, uint256 count)",
+      "function withdraw(uint256 amount, address to)",
+      "function redeem(uint256 id)",
+      "function progress(address) view returns (uint256)",
+      "function transferFrom(address from, address to, uint256 id)",
+      "function approve(address to, uint256 id)",
+      "function getApproved(uint256 id) view returns (address)",
+      "function isApprovedForAll(address owner, address operator) view returns (bool)",
+    ],
+    market: [
+      "function placeSell(address quote, uint128 price, uint128 amount, uint64 expiry) returns (uint256)",
+      "function placeBuy(address quote, uint128 price, uint128 amount, uint64 expiry) returns (uint256)",
+      "function cancel(uint256 id)",
+      "function buy(address quote, uint256[] ids, uint256[] amounts, uint256 maxQuoteIn, uint256 deadline) returns (uint256, uint256)",
+      "function sell(address quote, uint256[] ids, uint256[] amounts, uint256 minQuoteOut, uint256 deadline) returns (uint256, uint256)",
+    ],
+    lotMarket: [
+      "function list(uint256 lotId, address quote, uint128 price, uint64 expiry)",
+      "function cancelListing(uint256 lotId)",
+      "function buyListing(uint256 lotId, uint256 maxPrice, uint256 deadline)",
+      "function placeBid(address quote, uint128 price, uint64 quantity, uint64 expiry) returns (uint256)",
+      "function cancelBid(uint256 bidId)",
+      "function sellToBid(uint256 bidId, uint256[] lotIds, uint256 minPricePerLot, uint256 deadline)",
+    ],
+  };
+  const errIface = new E.Interface([
+    "error NotStarted()", "error EpochOutOfRange()", "error AlreadyClaimed()", "error NothingToIssue()",
+    "error InsufficientProgress()", "error NotAuthorized()", "error ZeroAmount()", "error InvalidOrder()",
+    "error OrderNotActive()", "error NotMaker()", "error NotExpired()", "error Expired()", "error NothingFilled()",
+    "error SlippageExceeded()", "error LengthMismatch()", "error UnsupportedQuote()", "error InvalidPrice()",
+    "error NotListed()", "error NotSeller()", "error ExpiredOrder()", "error PriceAboveMax()", "error PriceBelowMin()",
+    "error NotBidder()", "error BidExhausted()", "error DeadlinePassed()",
+    "error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed)",
+    "error ERC20InsufficientAllowance(address spender, uint256 allowance, uint256 needed)",
+  ]);
+  const ERR_TEXT = {
+    ERC20InsufficientBalance: "Insufficient balance", ERC20InsufficientAllowance: "Allowance too low",
+    NothingToIssue: "Not enough entitlement for a lot", InsufficientProgress: "Amount exceeds entitlement",
+    SlippageExceeded: "Price moved, try again", NothingFilled: "Orders already filled", PriceAboveMax: "Price changed",
+    NotListed: "No longer listed", BidExhausted: "Bid already filled", ExpiredOrder: "Expired",
+  };
+
+  const st = {
+    cfg: null, account: null, signer: null, provider: null, net: null,
+    ticket: { side: "buy", mode: "market", quote: null }, lotTicket: "list", sendLot: null, market: null,
+  };
+
+  // ------------------------------------------------------------------------------------------- format
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const short = (a) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "");
+  const sym = () => esc(st.cfg.symbol);
+  const ICON = {
+    copy: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>',
+    ext: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  };
+  const explorerBase = () => ({ 56: "https://bscscan.com", 97: "https://testnet.bscscan.com" }[st.cfg?.chainId]);
+  const addr = (a) => (a ? `<a class="addr" href="#/miner/${esc(a)}" title="${esc(a)}">${esc(short(a))}</a>` : "—");
+  const copyBtn = (text) => `<button class="icon-btn" data-copy="${esc(text)}" title="Copy">${ICON.copy}</button>`;
+  const tx = (h) => {
+    if (!h) return "";
+    const b = explorerBase();
+    return b ? `<a class="addr" href="${b}/tx/${esc(h)}" target="_blank" rel="noopener">${esc(h.slice(0, 10))}…</a>` : `<span class="addr">${esc(h.slice(0, 10))}…</span>`;
+  };
+  const tok = (wei, dp = 4, dec = 18) => {
+    if (wei === null || wei === undefined) return "—";
+    const [i, f = ""] = E.formatUnits(BigInt(wei), dec).split(".");
+    const fr = f.slice(0, dp).replace(/0+$/, "");
+    return BigInt(i).toLocaleString("en-US") + (fr ? "." + fr : "");
+  };
+  const compact = (n) => {
+    n = Number(n) || 0;
+    const u = [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]].find(([v]) => Math.abs(n) >= v);
+    return u ? `${(n / u[0]).toFixed(2).replace(/\.?0+$/, "")}${u[1]}` : n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  };
+  const hs = (v) => {
+    const u = ["H/s", "kH/s", "MH/s", "GH/s", "TH/s"];
+    let i = 0;
+    v = Number(v) || 0;
+    while (v >= 1000 && i < u.length - 1) { v /= 1000; i++; }
+    return `${v.toFixed(v < 10 ? 2 : 1)} <span class="faint">${u[i]}</span>`;
+  };
+  const ago = (ts) => {
+    if (!ts) return "";
+    const d = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+    return d < 60 ? `${d}s` : d < 3600 ? `${Math.floor(d / 60)}m` : d < 86400 ? `${Math.floor(d / 3600)}h` : `${Math.floor(d / 86400)}d`;
+  };
+  const until = (ts) => ago(2 * Math.floor(Date.now() / 1000) - ts);
+  const when = (ts) => `<span class="faint" title="${esc(new Date(ts * 1000).toUTCString())}">${ago(ts)}</span>`;
+  const dur = (sec) => (sec % 3600 === 0 ? `${sec / 3600} h` : sec % 60 === 0 ? `${sec / 60} min` : `${sec} s`);
+  const chainNow = () => Date.now() / 1000 + (st.skew || 0);
+  const mmss = (s) => {
+    s = Math.max(0, Math.floor(s));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    return (h ? `${h}:${String(m).padStart(2, "0")}` : `${m}`) + `:${String(x).padStart(2, "0")}`;
+  };
+  const decOf = (a) => Number(Object.entries(st.cfg.quoteDecimals || {}).find(([k]) => k.toLowerCase() === String(a).toLowerCase())?.[1] ?? 18);
+  const quoteSym = (a) => esc(Object.entries(st.cfg.quotes || {}).find(([, v]) => v.toLowerCase() === String(a).toLowerCase())?.[0] || short(a));
+  const quoteOpts = (sel) => Object.entries(st.cfg.quotes || {}).map(([s, a]) => `<option value="${esc(a)}"${a === sel ? " selected" : ""}>${esc(s)}</option>`).join("");
+  const isMe = (a) => st.account && a && a.toLowerCase() === st.account.toLowerCase();
+  const deadline = () => BigInt(Math.floor(Date.now() / 1000) + 20 * 60);
+  const expiryOpts = '<option value="0">Never</option><option value="1">1 hour</option><option value="24">24 hours</option><option value="168">7 days</option>';
+  const expiryFrom = (h) => (Number(h) > 0 ? BigInt(Math.floor(Date.now() / 1000 + Number(h) * 3600)) : 0n);
+  const ceilDiv = (a, b) => (a + b - 1n) / b;
+  const parse = (v, dec = 18) => {
+    const s = String(v ?? "").trim();
+    if (!s) return 0n;
+    try { return E.parseUnits(s, dec); } catch { return -1n; }
+  };
+
+  // ------------------------------------------------------------------------------------------- building blocks
+  const panel = (title, body, right = "") => `<section class="panel">${title !== null ? `<div class="panel-h"><h2>${title}</h2>${right}</div>` : ""}${body}</section>`;
+  const table = (heads, rows, empty = "Nothing yet") =>
+    rows.length
+      ? `<div class="tw"><table><thead><tr>${heads.map((h) => `<th${h.startsWith(">") ? ' class="r"' : ""}>${esc(h.replace(/^>/, ""))}</th>`).join("")}</tr></thead><tbody>${rows
+          .map((r) => `<tr>${r.map((c, i) => `<td${heads[i]?.startsWith(">") ? ' class="r"' : ""}>${c}</td>`).join("")}</tr>`)
+          .join("")}</tbody></table></div>`
+      : `<div class="empty">${esc(empty)}</div>`;
+  const stat = (k, v, s = "") => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ""}</div>`;
+  const head = (title, sub = "", right = "") => `<div class="head"><div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ""}</div>${right}</div>`;
+  const field = (label, inner, hint = "") => `<label class="field"><span><span>${label}</span>${hint}</span>${inner}</label>`;
+  const inp = (name, attrs = "", unit = "") => `<div class="input"><input name="${name}" ${attrs}>${unit ? `<span class="unit">${unit}</span>` : ""}</div>`;
+  const sel = (name, opts) => `<div class="input"><select name="${name}">${opts}</select></div>`;
+
+  // ------------------------------------------------------------------------------------------- api / toast
+  async function api(path, opts) {
+    const r = await fetch(`/api/${path}`, opts);
+    const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+    if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
+    return j;
+  }
+  let toastTimer;
+  function toast(html, kind = "ok", ms = 5000) {
+    const t = $("#toast");
+    t.className = `toast ${kind}`;
+    t.innerHTML = `<i class="dot"></i><div>${html}</div>`;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    if (ms) toastTimer = setTimeout(() => (t.hidden = true), ms);
+  }
+  function reason(e) {
+    const data = e?.data || e?.info?.error?.data || e?.error?.data;
+    if (typeof data === "string" && data.startsWith("0x") && data.length >= 10) {
+      try { const n = errIface.parseError(data).name; return ERR_TEXT[n] || n.replace(/([a-z])([A-Z])/g, "$1 $2"); } catch { /* unknown */ }
+    }
+    if (e?.code === "ACTION_REJECTED" || e?.code === 4001) return "Rejected in wallet";
+    return e?.shortMessage || e?.reason || e?.message || String(e);
+  }
+
+  // ------------------------------------------------------------------------------------------- wallet
+  async function connect() {
+    if (!window.ethereum) return toast("No wallet found. Install a browser wallet to transact.", "err");
+    try {
+      st.provider = new E.BrowserProvider(window.ethereum, "any");
+      await st.provider.send("eth_requestAccounts", []);
+      await ensureChain();
+      st.signer = await st.provider.getSigner();
+      st.account = await st.signer.getAddress();
+      paintConnect();
+      render();
+    } catch (e) {
+      toast(esc(reason(e)), "err");
+    }
+  }
+  function paintConnect() {
+    const b = $("#connect");
+    b.textContent = st.account ? short(st.account) : "Connect";
+    b.className = st.account ? "btn sm mono" : "btn primary sm";
+  }
+  async function ensureChain() {
+    const want = BigInt(st.cfg.chainId);
+    if ((await st.provider.getNetwork()).chainId === want) return;
+    const hex = "0x" + want.toString(16);
+    try {
+      await st.provider.send("wallet_switchEthereumChain", [{ chainId: hex }]);
+    } catch (e) {
+      const bsc = { 56: ["BNB Smart Chain", "https://bsc-dataseed.bnbchain.org", "https://bscscan.com"],
+                    97: ["BNB Smart Chain Testnet", "https://data-seed-prebsc-1-s1.bnbchain.org:8545", "https://testnet.bscscan.com"] }[st.cfg.chainId];
+      if (!bsc || !(e?.error?.code === 4902 || e?.code === 4902)) throw e;
+      await st.provider.send("wallet_addEthereumChain", [{ chainId: hex, chainName: bsc[0], rpcUrls: [bsc[1]], blockExplorerUrls: [bsc[2]],
+        nativeCurrency: { name: "BNB", symbol: "BNB", decimals: 18 } }]);
+    }
+    st.provider = new E.BrowserProvider(window.ethereum, "any");
+  }
+  async function needWallet() {
+    if (!st.signer) await connect();
+    if (!st.signer) throw new Error("Connect a wallet first");
+    await ensureChain();
+    st.signer = await st.provider.getSigner();
+  }
+  const C = (key, abi) => new E.Contract(st.cfg.contracts[key], ABI[abi], st.signer);
+  const erc20 = (a) => new E.Contract(a, ABI.erc20, st.signer);
+
+  async function send(label, fn) {
+    try {
+      await needWallet();
+      toast(`${esc(label)} · confirm in wallet`, "pending", 0);
+      const t = await fn();
+      toast(`${esc(label)} · pending ${tx(t.hash)}`, "pending", 0);
+      const rc = await t.wait();
+      if (rc.status !== 1) throw new Error("Transaction reverted");
+      toast(`${esc(label)} · confirmed ${tx(t.hash)}`, "ok", 6000);
+      return rc;
+    } catch (e) {
+      toast(`${esc(label)} failed · ${esc(reason(e))}`, "err", 10000);
+      e.reported = true;
+      throw e;
+    }
+  }
+  async function allow(token, spender, amount, label) {
+    const have = await erc20(token).allowance(st.account, spender);
+    if (have < amount) await send(`Approve ${label}`, () => erc20(token).approve(spender, amount));
+  }
+  async function approveLot(id) {
+    const lots = C("MiningLots", "lots");
+    const lm = st.cfg.contracts.LotMarket;
+    if (await lots.isApprovedForAll(st.account, lm)) return;
+    if ((await lots.getApproved(id)).toLowerCase() !== lm.toLowerCase()) await send(`Approve lot #${id}`, () => lots.approve(lm, id));
+  }
+
+  // ------------------------------------------------------------------------------------------- overview
+  async function overview() {
+    const [n, epochs, proofs, an] = await Promise.all([api("network"), api("epochs?limit=8"), api("proofs?limit=8"), api("anomalies").catch(() => ({ alerts: [] }))]);
+    st.net = n;
+    st.skew = n.chainTime - Date.now() / 1000;
+    const L = st.cfg.epochLength;
+    const cur = n.currentEpoch;
+    const start = n.epochEndsAt - L;
+    const supplyPct = Number((BigInt(n.totalSupply) * 10000n) / BigInt(n.cap)) / 100;
+    const live = n.started ? '<span class="tag live"><i class="dot"></i>Live</span>' : '<span class="tag warn">Not started</span>';
+    let h = `<section class="panel hero">
+      <div>
+        <div class="epoch-n">${cur === null ? "Mining starts" : `Epoch ${cur.toLocaleString("en-US")}`} ${live}</div>
+        <div class="count" data-until="${n.epochEndsAt}">${mmss(n.epochEndsAt - chainNow())}</div>
+        <div class="progress"><i data-from="${start}" data-len="${L}" style="width:0"></i></div>
+        <div class="kv-row"><span>Reward <b>${tok(n.currentEpochReward || st.cfg.initialEpochReward, 2)} ${sym()}</b></span><span>${dur(L)} epochs</span></div>
+      </div>
+      <div class="stats">
+        ${stat("Hashrate", hs(n.hashrateEstimate24), "24-epoch average")}
+        ${stat("Supply", compact(Number(E.formatUnits(n.totalSupply))), `${supplyPct.toFixed(supplyPct < 1 ? 3 : 1)}% of ${compact(Number(E.formatUnits(n.cap)))}`)}
+        ${stat("Proofs", compact(n.proofCount), "verified on-chain")}
+        ${n.lots ? stat("Lots outstanding", compact(n.lots.outstanding), `${tok(n.lots.backingHeld, 0)} ${sym()} backing`) : stat("Epoch length", dur(L))}
+      </div></section>`;
+    h += `<div class="cols mt">
+      ${panel("Epochs", table(["Epoch", ">Proofs", ">Miners", ">Hashrate"], epochs.map((e) =>
+        [`<a href="#/epoch/${e.epoch}">${e.epoch.toLocaleString("en-US")}</a>`, e.proofs, e.miners, hs(e.hashrateEstimate)]), "No epochs yet"), '<a class="more" href="#/explorer">View all</a>')}
+      ${panel("Latest proofs", table(["Proof", "Miner", ">Difficulty", ">Age"], proofs.map((p) =>
+        [`<a href="#/epoch/${esc(p.epoch)}">#${esc(p.proofId)}</a>`, addr(p.beneficiary), compact(p.difficulty), when(p.ts)]), "No proofs yet"), '<a class="more" href="#/explorer/proofs">View all</a>')}
+    </div>`;
+    const alerts = (an.alerts || []).slice(-5).reverse();
+    if (alerts.length) {
+      h += `<div class="mt">${panel("Monitoring", table(["Signal", "Epoch", "Detail"], alerts.map(({ type, epoch, ...r }) =>
+        [`<span class="tag warn">${esc(String(type).replace(/_/g, " "))}</span>`, esc(epoch ?? "—"),
+         `<span class="muted">${esc(Object.entries(r).filter(([k]) => k !== "note").map(([k, v]) => `${k.replace(/_/g, " ")} ${typeof v === "number" && v < 1 ? (v * 100).toFixed(1) + "%" : v}`).join(" · "))}</span>`])))}</div>`;
+    }
+    h += `<details class="more-info"><summary>Contracts ↓</summary>${panel(null, table(["Contract", "Address"], Object.entries(st.cfg.contracts).map(([k, a]) =>
+      [esc(k), `<span class="mono">${esc(a)}</span> ${copyBtn(a)}${explorerBase() ? ` <a class="icon-btn" href="${explorerBase()}/address/${esc(a)}" target="_blank" rel="noopener">${ICON.ext}</a>` : ""}`])))}</details>`;
+    return h;
+  }
+
+  // ------------------------------------------------------------------------------------------- explorer
+  async function explorer(tab = "epochs") {
+    const tabs = `<div class="tabs">${[["epochs", "Epochs"], ["proofs", "Proofs"], ["miners", "Miners"]].map(([k, l]) =>
+      `<a href="#/explorer${k === "epochs" ? "" : "/" + k}" class="${tab === k ? "on" : ""}">${l}</a>`).join("")}</div>`;
+    let body;
+    if (tab === "proofs") {
+      const ps = await api("proofs?limit=100");
+      body = proofTable(ps);
+    } else if (tab === "miners") {
+      const ms = await api("miners?limit=100");
+      body = table(["#", "Miner", ">Work", ">Share"], ms.map((m, i) => [`<span class="faint">${i + 1}</span>`, addr(m.miner), compact(m.work), `${(m.share * 100).toFixed(2)}%`]), "No miners yet");
+    } else {
+      const es = await api("epochs?limit=100");
+      body = table(["Epoch", ">Proofs", ">Miners", ">Work", ">Hashrate"], es.map((e) =>
+        [`<a href="#/epoch/${e.epoch}">${e.epoch.toLocaleString("en-US")}</a>`, e.proofs, e.miners, compact(e.work), hs(e.hashrateEstimate)]), "No epochs yet");
+    }
+    return `${head("Explorer")}
+      <form class="search" id="search"><div class="input"><input name="q" placeholder="Search epoch, address or lot #id" autocomplete="off" spellcheck="false"></div><button class="btn">Search</button></form>
+      ${tabs}${panel(null, body)}`;
+  }
+  const proofTable = (ps) => table(["Proof", "Epoch", "Miner", ">Difficulty", ">Tip", "Tx", ">Age"], ps.map((p) =>
+    [`#${esc(p.proofId)}`, `<a href="#/epoch/${esc(p.epoch)}">${esc(p.epoch)}</a>`, addr(p.beneficiary), compact(p.difficulty),
+     `${(Number(p.tipBps) / 100).toFixed(1)}%`, tx(p.tx), when(p.ts)]), "No proofs yet");
+
+  async function epochPage(n) {
+    const d = await api(`epochs/${encodeURIComponent(n)}`);
+    const work = d.proofs.reduce((s, p) => s + BigInt(p.difficulty), 0n);
+    const miners = new Set(d.proofs.map((p) => p.beneficiary)).size;
+    return `${head(`Epoch ${Number(d.epoch).toLocaleString("en-US")}`, "", `<div class="inline"><a class="btn sm ghost" href="#/epoch/${Math.max(0, d.epoch - 1)}">←</a><a class="btn sm ghost" href="#/epoch/${d.epoch + 1}">→</a></div>`)}
+      <section class="panel statline">${stat("Proofs", d.proofs.length)}${stat("Miners", miners)}${stat("Total work", compact(work.toString()))}</section>
+      <div class="mt">${panel("Proofs", proofTable(d.proofs))}</div>`;
+  }
+
+  async function minerPage(a) {
+    if (!E.isAddress(a)) throw new Error("Not an address");
+    const m = await api(`miners/${a}`);
+    const s = sym();
+    return `${head(`<span class="mono" style="font-size:18px">${esc(m.address)}</span> ${copyBtn(m.address)}`, isMe(m.address) ? '<a href="#/portfolio">Your address</a>' : "")}
+      <section class="panel statline">${stat("Balance", `${tok(m.proofBalance, 2)} <span class="faint">${s}</span>`)}${stat("Proofs", m.proofs.length)}${stat("Claims", m.claims.length)}
+        ${m.lots ? stat("Entitlement", `${tok(m.lots.entitlement, 2)} <span class="faint">${s}</span>`) + stat("Lots held", m.lots.held) : ""}</section>
+      <div class="cols mt">${panel("Proofs", proofTable(m.proofs))}
+      ${panel("Claims", table(["Epoch", ">Amount", "Tx"], m.claims.slice().reverse().map((c) => [`<a href="#/epoch/${esc(c.epoch)}">${esc(c.epoch)}</a>`, `${tok(c.amount, 2)} ${s}`, tx(c.tx)]), "No claims yet"))}</div>`;
+  }
+
+  async function lotPage(id) {
+    const l = await api(`lots/${encodeURIComponent(id)}`);
+    const kind = (h) => (h.from !== undefined ? (h.from === E.ZeroAddress ? "Minted" : h.to === E.ZeroAddress ? "Burned" : "Transfer") : h.entitlementStart !== undefined ? "Issued" : "Redeemed");
+    return `${head(`Lot #${esc(l.id)}`, "", l.redeemed ? '<span class="tag">Redeemed</span>' : '<span class="tag live">Backed</span>')}
+      <div class="cols wide-left"><div class="stack">
+        ${panel("Details", `<div class="panel-b"><dl class="kv">
+          <dt>Value</dt><dd>${tok(l.lotSize)} ${sym()}</dd>
+          <dt>Owner</dt><dd>${l.owner ? addr(l.owner) : "—"}</dd>
+          <dt>Mined by</dt><dd>${addr(l.miner)}</dd>
+          <dt>Issued</dt><dd>${esc(new Date(l.issuedAt * 1000).toUTCString())}</dd>
+          <dt>Entitlement range</dt><dd class="mono">${tok(l.entitlementStart)} → ${tok(BigInt(l.entitlementStart) + BigInt(l.lotSize))}</dd></dl></div>`)}
+        ${panel("History", table(["Event", "From → To", "Tx", ">Age"], l.history.filter((h) => !(h.from !== undefined && (h.from === E.ZeroAddress || h.to === E.ZeroAddress))).map((h) =>
+          [kind(h), h.from !== undefined ? `${addr(h.from)} → ${addr(h.to)}` : addr(h.owner || h.miner), tx(h.tx), when(h.ts)])))}
+      </div>${panel("Backing", `<div class="panel-b muted" style="font-size:13px">Redeemable for exactly ${tok(l.lotSize)} ${sym()} held by the lots contract, from verified, epoch-settled mining rewards.</div>`)}</div>`;
+  }
+
+  // ------------------------------------------------------------------------------------------- trade
+  async function loadMarket() {
+    st.market = await api("market");
+    return st.market;
+  }
+  function route(side, quote, want) {
+    // Market order: walk the best opposite orders for `quote` (never your own) until `want` PROOF is covered.
+    const bps = BigInt(st.cfg.takerFeeBps || 0);
+    const book = st.market.orders.filter((o) => o.quote.toLowerCase() === quote.toLowerCase() && o.side === (side === "buy" ? "sell" : "buy") && !isMe(o.maker))
+      .sort((a, b) => (side === "buy" ? (BigInt(a.price) < BigInt(b.price) ? -1 : 1) : (BigInt(a.price) > BigInt(b.price) ? -1 : 1)));
+    const fills = [];
+    let left = want, gross = 0n, fee = 0n;
+    for (const o of book) {
+      if (left <= 0n) break;
+      const amt = left < BigInt(o.remaining) ? left : BigInt(o.remaining);
+      const q = side === "buy" ? ceilDiv(amt * BigInt(o.price), ONE) : (amt * BigInt(o.price)) / ONE;
+      if (q === 0n) continue;
+      fills.push({ id: BigInt(o.id), amt });
+      gross += q;
+      fee += (q * bps) / 10000n;
+      left -= amt;
+    }
+    return { fills, filled: want - left, gross, fee, total: side === "buy" ? gross + fee : gross - fee };
+  }
+  function bookHtml(quote) {
+    const os = st.market.orders.filter((o) => o.quote.toLowerCase() === quote.toLowerCase());
+    const asks = os.filter((o) => o.side === "sell").sort((a, b) => (BigInt(a.price) < BigInt(b.price) ? -1 : 1)).slice(0, 12);
+    const bids = os.filter((o) => o.side === "buy").sort((a, b) => (BigInt(a.price) > BigInt(b.price) ? -1 : 1)).slice(0, 12);
+    const d = decOf(quote);
+    const cum = (list) => { let c = 0n; return list.map((o) => (c += BigInt(o.remaining))); };
+    const ca = cum(asks), cb = cum(bids);
+    const max = [...ca, ...cb].reduce((m, x) => (x > m ? x : m), 1n);
+    const row = (o, c, cls) => {
+      const w = Number((c * 100n) / max);
+      return `<tr class="${cls}" data-price="${esc(E.formatUnits(o.price, d))}" style="background:linear-gradient(to left, var(--${cls}-bg) ${w}%, transparent ${w}%)"><td>${tok(o.price, 6, d)}</td><td class="r">${isMe(o.maker) ? '<span class="tag-mine">you</span> ' : ""}${tok(o.remaining, 4)}</td><td class="r">${tok(c, 2)}</td></tr>`;
+    };
+    const best = (a, b) => (a && b ? `Spread ${tok(BigInt(asks[0].price) - BigInt(bids[0].price), 6, d)}` : "No spread");
+    if (!asks.length && !bids.length) return `<div class="empty">No open orders for this pair</div>`;
+    return `<div class="tw"><table class="book"><thead><tr><th>Price (${quoteSym(quote)})</th><th class="r">Size (${sym()})</th><th class="r">Total</th></tr></thead><tbody>
+      ${asks.map((o, i) => [o, ca[i]]).reverse().map(([o, c]) => row(o, c, "ask")).join("")}
+      <tr class="spread"><td colspan="3">${best(asks[0], bids[0])}</td></tr>
+      ${bids.map((o, i) => row(o, cb[i], "bid")).join("")}</tbody></table></div>`;
+  }
+  function ticketHtml() {
+    const t = st.ticket;
+    const q = quoteSym(t.quote);
+    const s = sym();
+    const sideSeg = `<div class="seg full side">${["buy", "sell"].map((v) => `<button type="button" data-ticket="side" data-v="${v}" class="${t.side === v ? "on" : ""}">${v === "buy" ? "Buy" : "Sell"}</button>`).join("")}</div>`;
+    const body = t.mode === "market"
+      ? `${field("Amount", inp("amount", 'inputmode="decimal" placeholder="0.0" autocomplete="off"', s))}`
+      : `${field(`Price per ${s}`, inp("price", 'inputmode="decimal" placeholder="0.0" autocomplete="off"', q))}
+         ${field("Amount", inp("amount", 'inputmode="decimal" placeholder="0.0" autocomplete="off"', s))}
+         ${field("Expires", sel("hours", expiryOpts))}`;
+    return `<form data-form="ticket" class="panel-b">${sideSeg}<div style="height:14px"></div>${body}
+      <div class="summary" id="ticket-sum"></div>
+      <button class="btn block ${t.side}">${t.mode === "market" ? (t.side === "buy" ? `Buy ${s}` : `Sell ${s}`) : (t.side === "buy" ? "Place bid" : "Place ask")}</button></form>`;
+  }
+  function updateTicket() {
+    const f = $("[data-form=ticket]");
+    const out = $("#ticket-sum");
+    if (!f || !out) return;
+    const t = st.ticket;
+    const d = decOf(t.quote);
+    const q = quoteSym(t.quote);
+    const amount = parse(f.amount.value);
+    if (t.mode === "market") {
+      if (amount <= 0n) { out.innerHTML = `<div><span>Fee</span><b>${(Number(st.cfg.takerFeeBps) / 100).toFixed(2)}%</b></div>`; return; }
+      const r = route(t.side, t.quote, amount);
+      const avg = r.filled ? (r.gross * ONE) / r.filled : 0n;
+      out.innerHTML = `${r.filled < amount ? `<div class="down"><span>Available</span><b class="down">${tok(r.filled)} ${sym()}</b></div>` : ""}
+        <div><span>Avg price</span><b>${tok(avg, 6, d)} ${q}</b></div>
+        <div><span>Fee</span><b>${tok(r.fee, 6, d)} ${q}</b></div>
+        <div><span>${t.side === "buy" ? "You pay" : "You receive"}</span><b>${tok(r.total, 6, d)} ${q}</b></div>`;
+    } else {
+      const price = parse(f.price.value, d);
+      const total = price > 0n && amount > 0n ? ceilDiv(amount * price, ONE) : 0n;
+      out.innerHTML = `<div><span>${t.side === "buy" ? "Escrowed" : "You receive"}</span><b>${tok(total, 6, d)} ${q}</b></div><div><span>Maker fee</span><b>0%</b></div>`;
+    }
+  }
+
+  async function trade(tab = "proof") {
+    await loadMarket();
+    const quotes = Object.values(st.cfg.quotes || {});
+    if (!st.ticket.quote || !quotes.includes(st.ticket.quote)) st.ticket.quote = quotes[0];
+    const tabs = `<div class="tabs"><a href="#/trade" class="${tab === "proof" ? "on" : ""}">${sym()}</a><a href="#/trade/lots" class="${tab === "lots" ? "on" : ""}">Mining lots</a></div>`;
+    const right = `<div class="inline">${quotes.length > 1 ? `<div class="input compact"><select data-ticket="quote">${quoteOpts(st.ticket.quote)}</select></div>` : ""}</div>`;
+    if (tab === "lots") return head("Trade", "", right) + tabs + (await lotsMarket());
+    const mine = st.market.orders.filter((o) => isMe(o.maker));
+    const trades = st.market.trades.slice(0, 30);
+    const modeSeg = `<div class="seg">${["market", "limit"].map((v) => `<button type="button" data-ticket="mode" data-v="${v}" class="${st.ticket.mode === v ? "on" : ""}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("")}</div>`;
+    return `${head("Trade", "", right)}${tabs}
+      <div class="cols wide-left">
+        <div class="stack">
+          ${panel(`${sym()} / ${quoteSym(st.ticket.quote)}`, bookHtml(st.ticket.quote), `<span class="more">Fee ${(Number(st.cfg.takerFeeBps) / 100).toFixed(2)}% taker</span>`)}
+          ${st.account ? panel("Your orders", table(["Side", ">Price", ">Left", "Expires", ""], mine.map((o) =>
+            [`<span class="${o.side === "buy" ? "up" : "down"}">${o.side === "buy" ? "Bid" : "Ask"}</span>`, `${tok(o.price, 6, decOf(o.quote))} ${quoteSym(o.quote)}`, tok(o.remaining),
+             o.expiry ? `<span class="faint">in ${until(o.expiry)}</span>` : '<span class="faint">Never</span>', `<button class="btn xs ghost" data-act="cancelOrder" data-id="${o.id}">Cancel</button>`]), "No open orders")) : ""}
+        </div>
+        <div class="stack">
+          ${panel("Order", ticketHtml(), modeSeg)}
+          ${panel("Trades", table([">Price", ">Size", ">Age"], trades.map((t) =>
+            [tok((BigInt(t.quoteAmount) * ONE) / BigInt(t.amount), 6), tok(t.amount, 4), when(t.ts)]), "No trades yet"))}
+        </div>
+      </div>`;
+  }
+
+  async function lotsMarket() {
+    const mk = st.market;
+    const s = sym();
+    const owned = st.account && st.cfg.contracts.MiningLots ? (await api(`lots?owner=${st.account}`)).lots : [];
+    st.owned = owned;
+    const listings = mk.listings.slice().sort((a, b) => (BigInt(a.price) < BigInt(b.price) ? -1 : 1));
+    const bids = mk.bids.slice().sort((a, b) => (BigInt(a.price) > BigInt(b.price) ? -1 : 1));
+    const t = st.lotTicket;
+    const seg = `<div class="seg">${[["list", "List"], ["bid", "Bid"]].map(([v, l]) => `<button type="button" data-lt="${v}" class="${t === v ? "on" : ""}">${l}</button>`).join("")}</div>`;
+    const ticket = t === "list"
+      ? `<form data-form="list" class="panel-b">
+          ${field("Lot", owned.length ? sel("id", owned.map((i) => `<option value="${i}">#${i}</option>`).join("")) : `<div class="input"><input name="id" placeholder="${st.account ? "You hold no lots" : "Connect a wallet"}" disabled></div>`)}
+          <div class="grid2">${field("Price", inp("price", 'inputmode="decimal" placeholder="0.0"'))}${field("Quote", sel("quote", quoteOpts(st.ticket.quote)))}</div>
+          ${field("Expires", sel("hours", expiryOpts))}
+          <div class="summary"><div><span>Lot value</span><b>${tok(st.cfg.lotSize)} ${s}</b></div></div>
+          <button class="btn block primary"${owned.length ? "" : " disabled"}>List lot</button></form>`
+      : `<form data-form="bid" class="panel-b">
+          <div class="grid2">${field("Price per lot", inp("price", 'inputmode="decimal" placeholder="0.0"'))}${field("Quote", sel("quote", quoteOpts(st.ticket.quote)))}</div>
+          <div class="grid2">${field("Quantity", inp("qty", 'type="number" min="1" step="1" value="1"'))}${field("Expires", sel("hours", expiryOpts))}</div>
+          <div class="summary"><div><span>Each lot redeems for</span><b>${tok(st.cfg.lotSize)} ${s}</b></div></div>
+          <button class="btn block primary">Place bid</button></form>`;
+    return `<div class="cols wide-left">
+      <div class="stack">
+        ${panel("Listings", table(["Lot", ">Price", "Seller", ""], listings.map((l) =>
+          [`<a href="#/lot/${esc(l.lotId)}">#${esc(l.lotId)}</a>`, `${tok(l.price, 4, decOf(l.quote))} <span class="faint">${quoteSym(l.quote)}</span>`, addr(l.seller),
+           `<div class="r">${isMe(l.seller) ? `<button class="btn xs ghost" data-act="cancelListing" data-id="${esc(l.lotId)}">Cancel</button>`
+             : `<button class="btn xs buy" data-act="buyListing" data-id="${esc(l.lotId)}" data-quote="${esc(l.quote)}" data-price="${esc(l.price)}">Buy</button>`}</div>`]), "No lots listed"),
+          `<span class="more">1 lot = ${tok(st.cfg.lotSize)} ${s}</span>`)}
+        ${panel("Bids", table([">Price / lot", ">Wanted", "Bidder", ""], bids.map((b) =>
+          [`${tok(b.price, 4, decOf(b.quote))} <span class="faint">${quoteSym(b.quote)}</span>`, esc(b.remaining), addr(b.bidder),
+           `<div class="r inline" style="justify-content:flex-end">${isMe(b.bidder) ? `<button class="btn xs ghost" data-act="cancelBid" data-id="${esc(b.bidId)}">Cancel</button>`
+             : `<div class="input" style="height:26px;width:56px"><input data-n="${esc(b.bidId)}" type="number" min="1" max="${esc(b.remaining)}" value="1"></div><button class="btn xs sell" data-act="sellToBid" data-id="${esc(b.bidId)}" data-price="${esc(b.price)}"${owned.length ? "" : " disabled"}>Sell</button>`}</div>`]), "No bids"))}
+      </div>
+      <div class="stack">${panel(t === "list" ? "List a lot" : "Bid for lots", ticket, seg)}
+        ${panel("Recent sales", table(["Lot", ">Price", ">Age"], (mk.lotSales || []).slice(0, 15).map((x) =>
+          [`<a href="#/lot/${esc(x.lotId)}">#${esc(x.lotId)}</a>`, `${tok(x.price, 4, decOf(x.quote))} <span class="faint">${quoteSym(x.quote)}</span>`, when(x.ts)]), "No sales yet"))}</div>
+    </div>`;
+  }
+
+  // ------------------------------------------------------------------------------------------- portfolio
+  async function portfolio() {
+    if (!st.account) {
+      return `<div class="panel center"><h1>Portfolio</h1><p>Claim rewards, manage lots and track your orders.</p><button class="btn primary" data-act="connect">Connect wallet</button></div>`;
+    }
+    const a = st.account;
+    const s = sym();
+    const hasLots = !!st.cfg.contracts.MiningLots;
+    const [m, cl, owned] = await Promise.all([api(`miners/${a}`), api(`claimable/${a}`), hasLots ? api(`lots?owner=${a}`) : Promise.resolve({ lots: [] })]);
+    const claimTotal = cl.claimable.reduce((x, c) => x + BigInt(c.estimated), 0n);
+    let h = head("Portfolio", `<span class="mono">${esc(a)}</span> ${copyBtn(a)}`, `<a class="btn sm ghost" href="#/miner/${esc(a)}">Activity</a>`);
+    h += `<section class="panel statline">${stat("Balance", `${tok(m.proofBalance, 2)} <span class="faint">${s}</span>`)}
+      ${stat("Claimable", `${tok(claimTotal, 2)} <span class="faint">${s}</span>`, `${cl.claimable.length} epoch${cl.claimable.length === 1 ? "" : "s"}`)}
+      ${hasLots ? stat("Entitlement", `${tok(m.lots.entitlement, 2)} <span class="faint">${s}</span>`, "not yet in lots") + stat("Lots", owned.lots.length, `${tok(BigInt(st.cfg.lotSize) * BigInt(owned.lots.length), 2)} ${s}`) : ""}</section>`;
+    if (cl.claimable.length) {
+      h += `<div class="mt">${panel("Rewards ready", `<div class="panel-b inline" style="justify-content:space-between">
+        <span class="muted">${cl.claimable.length} settled epoch${cl.claimable.length === 1 ? "" : "s"} · ~${tok(claimTotal, 4)} ${s}</span>
+        <button class="btn primary" data-act="claim" data-epochs="${esc(cl.claimable.map((c) => c.epoch).join(","))}">Claim</button></div>`)}</div>`;
+    }
+    if (hasLots) {
+      const L = BigInt(st.cfg.lotSize);
+      const ent = BigInt(m.lots.entitlement);
+      const n = ent / L;
+      const pct = Number(((ent % L) * 100n) / L);
+      h += `<div class="mt">${panel("Mining lots", `<div class="panel-b">
+        <div class="inline" style="justify-content:space-between">
+          <div><div style="font-weight:600">${n > 0n ? `${n} lot${n === 1n ? "" : "s"} ready to issue` : "Next lot"}</div>
+            <div class="muted" style="font-size:12px">${tok(ent % L, 4)} / ${tok(L)} ${s}</div></div>
+          <form data-form="issue" class="inline"><div class="input" style="width:84px;height:34px"><input name="n" type="number" min="1" value="${n > 0n ? n : 1}"></div>
+            <button class="btn primary"${n > 0n ? "" : " disabled"}>Issue</button></form>
+        </div>
+        <div class="meter"><i style="width:${n > 0n ? 100 : pct}%"></i></div>
+        <form data-form="withdraw" class="inline mt"><div class="input" style="flex:1;min-width:160px;height:34px"><input name="amount" inputmode="decimal" placeholder="Withdraw ${s}"><button type="button" class="linkish" data-max="${esc(E.formatUnits(ent))}">Max</button></div>
+          <button class="btn"${ent > 0n ? "" : " disabled"}>Withdraw</button></form></div>
+        ${owned.lots.length ? `<div class="panel-b" style="border-top:1px solid var(--line-soft)"><div class="lots">${owned.lots.map((id) => lotCard(id)).join("")}</div></div>` : ""}`,
+        `<span class="more">1 lot = ${tok(L)} ${s}</span>`)}</div>`;
+    }
+    return h;
+  }
+  function lotCard(id) {
+    const sending = st.sendLot === id;
+    return `<div class="lot"><div class="top"><a class="id" href="#/lot/${id}">#${id}</a><span class="faint" style="font-size:12px">${tok(st.cfg.lotSize)} ${sym()}</span></div>
+      ${sending
+        ? `<form data-form="send" data-id="${id}" class="stack" style="gap:6px"><div class="input" style="height:30px"><input name="to" placeholder="0x… recipient" spellcheck="false" autocomplete="off"></div>
+           <div class="acts"><button class="btn xs primary">Send</button><button type="button" class="btn xs ghost" data-act="sendClose">Cancel</button></div></form>`
+        : `<div class="acts"><button class="btn xs" data-act="redeem" data-id="${id}">Redeem</button><button class="btn xs ghost" data-act="sendOpen" data-id="${id}">Send</button></div>`}</div>`;
+  }
+
+  // ------------------------------------------------------------------------------------------- mine
+  async function mine() {
+    const c = st.cfg;
+    const rpc = { 56: "https://bsc-dataseed.bnbchain.org", 97: "https://data-seed-prebsc-1-s1.bnbchain.org:8545" }[c.chainId] || "http://127.0.0.1:8545";
+    const code = (txt) => `<pre class="code">${txt}${copyBtn(txt.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"'))}</pre>`;
+    return `${head(`Mine ${sym()}`, "Autolykos v2 · GPU · every proof verified on-chain")}
+      <div class="cols wide-left">
+        ${panel("Setup", `<div class="panel-b steps">
+          <div class="step"><b>1</b><div><h3>Install</h3>${code(`git clone https://github.com/derivativescalculation/Proofmint
+cd Proofmint
+pip install -r miner/requirements.txt
+export PYTHONPATH="$PWD:$PWD/miner"`)}</div></div>
+          <div class="step"><b>2</b><div><h3>Check your GPU</h3>${code(`python -m proofminer devices
+python -m proofminer preflight --table-size ${esc(c.tableSize)}
+python -m proofminer selftest`)}</div></div>
+          <div class="step"><b>3</b><div><h3>Mine</h3><p>Use a separate hot wallet with a little BNB for gas as the submitter. Rewards go to the beneficiary.</p>${code(`export PROOFMINT_SUBMITTER_KEY=0x…   <span class="c"># or a .env file</span>
+python -m proofminer --backend auto mine \\
+  --rpc ${esc(rpc)} \\
+  --contract ${esc(c.contracts.ProofMining)} \\
+  --beneficiary YOUR_ADDRESS`)}</div></div>
+          <div class="step"><b>4</b><div><h3>Claim</h3><p>After each epoch closes, claim from <a href="#/portfolio" style="color:var(--accent)">Portfolio</a>.</p></div></div>
+        </div>`)}
+        <div class="stack">
+          ${panel("Parameters", `<div class="panel-b"><dl class="kv">
+            <dt>Epoch</dt><dd>${dur(c.epochLength)} + ${dur(c.submissionGrace)} grace</dd>
+            <dt>Reward</dt><dd>${tok(c.initialEpochReward)} ${sym()} / epoch</dd>
+            <dt>Halving</dt><dd>every ${Number(c.halvingInterval).toLocaleString("en-US")} epochs</dd>
+            <dt>Cap</dt><dd>${tok(c.cap, 0)} ${sym()}</dd>
+            <dt>GPU memory</dt><dd>${(c.tableSize * 31 / 2 ** 30).toFixed(1)} GiB table</dd>
+            ${c.contracts.MiningLots ? `<dt>Lot size</dt><dd>${tok(c.lotSize)} ${sym()}</dd>` : ""}</dl></div>`)}
+          ${panel("Estimate", `<form data-form="profit" class="panel-b">
+            <div class="grid2">${field("Hashrate", inp("hashrate_mhs", 'inputmode="decimal" value="45"', "MH/s"))}${field("Power", inp("power_w", 'inputmode="decimal" value="110"', "W"))}</div>
+            <div class="grid2">${field("Electricity", inp("kwh_usd", 'inputmode="decimal" value="0.10"', "$/kWh"))}${field(`${sym()} price`, inp("proof_usd", 'inputmode="decimal" value="0"', "$"))}</div>
+            <input type="hidden" name="bnb_usd" value="600">
+            <div class="summary" id="profit"></div><button class="btn block">Estimate</button></form>`)}
+          ${panel("Assistant", `<form data-form="assist" class="panel-b"><div class="inline"><div class="input" style="flex:1"><input name="question" placeholder="Ask about your setup or an error" autocomplete="off"></div><button class="btn">Ask</button></div><div id="assist"></div></form>`)}
+        </div>
+      </div>`;
+  }
+
+  // ------------------------------------------------------------------------------------------- actions
+  const actions = {
+    connect,
+    async claim(el) { await send("Claim", () => C("ProofMining", "mining").claimMany(el.dataset.epochs.split(",").map(BigInt), st.account)); },
+    async redeem(el) { await send(`Redeem lot #${el.dataset.id}`, () => C("MiningLots", "lots").redeem(BigInt(el.dataset.id))); },
+    sendOpen(el) { st.sendLot = Number(el.dataset.id); render(); return "stay"; },
+    sendClose() { st.sendLot = null; render(); return "stay"; },
+    async cancelOrder(el) { await send("Cancel order", () => C("ProofMarket", "market").cancel(BigInt(el.dataset.id))); },
+    async cancelListing(el) { await send(`Cancel listing #${el.dataset.id}`, () => C("LotMarket", "lotMarket").cancelListing(BigInt(el.dataset.id))); },
+    async cancelBid(el) { await send("Cancel bid", () => C("LotMarket", "lotMarket").cancelBid(BigInt(el.dataset.id))); },
+    async buyListing(el) {
+      const price = BigInt(el.dataset.price);
+      const max = price + (price * BigInt(st.cfg.lotTakerFeeBps || 0)) / 10000n;
+      await needWallet();
+      await allow(el.dataset.quote, st.cfg.contracts.LotMarket, max, quoteSym(el.dataset.quote));
+      await send(`Buy lot #${el.dataset.id}`, () => C("LotMarket", "lotMarket").buyListing(BigInt(el.dataset.id), max, deadline()));
+    },
+    async sellToBid(el) {
+      const n = Math.max(1, parseInt($(`[data-n="${el.dataset.id}"]`)?.value || "1", 10));
+      const ids = (st.owned || []).slice(0, n).map(BigInt);
+      if (ids.length < n) throw new Error(`You hold ${ids.length} lot${ids.length === 1 ? "" : "s"}`);
+      const price = BigInt(el.dataset.price);
+      const min = price - (price * BigInt(st.cfg.lotTakerFeeBps || 0)) / 10000n;
+      await needWallet();
+      for (const id of ids) await approveLot(id);
+      await send(`Sell ${n} lot${n === 1 ? "" : "s"}`, () => C("LotMarket", "lotMarket").sellToBid(BigInt(el.dataset.id), ids, min, deadline()));
+    },
+  };
+
+  const forms = {
+    async ticket(f) {
+      const t = st.ticket;
+      const amount = parse(f.amount.value);
+      if (amount <= 0n) throw new Error("Enter an amount");
+      await needWallet();
+      const m = C("ProofMarket", "market");
+      const mk = st.cfg.contracts.ProofMarket;
+      if (t.mode === "market") {
+        const r = route(t.side, t.quote, amount);
+        if (!r.fills.length) throw new Error("No matching orders");
+        if (t.side === "buy") {
+          await allow(t.quote, mk, r.total, quoteSym(t.quote));
+          await send(`Buy ${tok(r.filled)} ${st.cfg.symbol}`, () => m.buy(t.quote, r.fills.map((x) => x.id), r.fills.map((x) => x.amt), r.total, deadline()));
+        } else {
+          await allow(st.cfg.contracts.ProofToken, mk, r.filled, st.cfg.symbol);
+          await send(`Sell ${tok(r.filled)} ${st.cfg.symbol}`, () => m.sell(t.quote, r.fills.map((x) => x.id), r.fills.map((x) => x.amt), r.total, deadline()));
+        }
+      } else {
+        const price = parse(f.price.value, decOf(t.quote));
+        if (price <= 0n) throw new Error("Enter a price");
+        const exp = expiryFrom(f.hours.value);
+        if (t.side === "sell") {
+          await allow(st.cfg.contracts.ProofToken, mk, amount, st.cfg.symbol);
+          await send("Place ask", () => m.placeSell(t.quote, price, amount, exp));
+        } else {
+          await allow(t.quote, mk, ceilDiv(amount * price, ONE), quoteSym(t.quote));
+          await send("Place bid", () => m.placeBuy(t.quote, price, amount, exp));
+        }
+      }
+    },
+    async issue(f) { await send("Issue lots", () => C("MiningLots", "lots").issueLots(BigInt(f.n.value || "1"))); },
+    async withdraw(f) {
+      const amount = parse(f.amount.value);
+      if (amount <= 0n) throw new Error("Enter an amount");
+      await send("Withdraw", () => C("MiningLots", "lots").withdraw(amount, st.account));
+    },
+    async send(f) {
+      const to = f.to.value.trim();
+      if (!E.isAddress(to)) throw new Error("Enter a valid address");
+      const id = BigInt(f.dataset.id);
+      await send(`Send lot #${id}`, () => C("MiningLots", "lots").transferFrom(st.account, E.getAddress(to), id));
+      st.sendLot = null;
+    },
+    async list(f) {
+      const id = BigInt(f.id.value);
+      const price = parse(f.price.value, decOf(f.quote.value));
+      if (price <= 0n) throw new Error("Enter a price");
+      await needWallet();
+      await approveLot(id);
+      await send(`List lot #${id}`, () => C("LotMarket", "lotMarket").list(id, f.quote.value, price, expiryFrom(f.hours.value)));
+    },
+    async bid(f) {
+      const price = parse(f.price.value, decOf(f.quote.value));
+      const qty = BigInt(f.qty.value || "1");
+      if (price <= 0n || qty <= 0n) throw new Error("Enter a price and quantity");
+      await needWallet();
+      await allow(f.quote.value, st.cfg.contracts.LotMarket, price * qty, quoteSym(f.quote.value));
+      await send("Place bid", () => C("LotMarket", "lotMarket").placeBid(f.quote.value, price, qty, expiryFrom(f.hours.value)));
+    },
+    async profit(f) {
+      const p = await api(`profitability?${new URLSearchParams(new FormData(f))}`);
+      const usd = (v) => `${v < 0 ? "−" : ""}$${Math.abs(Number(v)).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+      $("#profit").innerHTML = `<div><span>Network share</span><b>${(p.share_of_network * 100).toFixed(3)}%</b></div>
+        <div><span>${sym()} / day</span><b>${Number(p.proof_per_day).toLocaleString("en-US", { maximumFractionDigits: 4 })}</b></div>
+        <div><span>Power + gas / day</span><b>${usd(p.electricity_usd_per_day + p.gas_usd_per_day)}</b></div>
+        <div><span>Profit / day</span><b class="${p.profit_usd_per_day >= 0 ? "up" : "down"}">${usd(p.profit_usd_per_day)}</b></div>`;
+      return "stay";
+    },
+    async assist(f) {
+      const q = f.question.value.trim();
+      if (!q) return "stay";
+      $("#assist").innerHTML = '<div class="answer faint">…</div>';
+      const r = await api("assist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: q.slice(0, 4000) }) });
+      $("#assist").innerHTML = `<div class="answer">${esc(r.answer)}</div>`;
+      return "stay";
+    },
+  };
+
+  // ------------------------------------------------------------------------------------------- router
+  const routes = [
+    [/^$/, overview], [/^explorer(?:\/(proofs|miners))?$/, explorer], [/^epoch\/(\d+)$/, epochPage], [/^miner\/(0x[0-9a-fA-F]{40})$/, minerPage],
+    [/^lot\/(\d+)$/, lotPage], [/^trade(?:\/(lots))?$/, trade], [/^portfolio$/, portfolio], [/^mine$/, mine],
+    [/^market$/, () => { location.hash = "#/trade"; return ""; }], [/^account$/, () => { location.hash = "#/portfolio"; return ""; }],
+  ];
+  let seq = 0;
+  async function render() {
+    const path = location.hash.replace(/^#\/?/, "");
+    const my = ++seq;
+    const top = path.split("/")[0];
+    $$("#nav a").forEach((a) => {
+      const p = a.getAttribute("href").replace(/^#\/?/, "");
+      a.classList.toggle("on", p === top || (top === "epoch" && p === "explorer") || (top === "miner" && p === "explorer") || (top === "lot" && p === "explorer"));
+    });
+    const hit = routes.find(([re]) => re.test(path));
+    try {
+      const html = hit ? await hit[1](...path.match(hit[0]).slice(1).filter((x) => x !== undefined)) : `<div class="panel center"><h1>Not found</h1><p>That page does not exist.</p><a class="btn" href="#/">Overview</a></div>`;
+      if (my === seq && html) { view.innerHTML = html; tick(); updateTicket(); }
+    } catch (e) {
+      if (my === seq) view.innerHTML = `<div class="panel center"><h1>Unavailable</h1><p>${esc(e.message || e)}</p><a class="btn" href="#/">Overview</a></div>`;
+    }
+  }
+
+  function tick() {
+    const now = chainNow();
+    $$("[data-until]").forEach((el) => {
+      const left = Number(el.dataset.until) - now;
+      el.textContent = mmss(left);
+      if (left <= 0 && location.hash.replace(/^#\/?/, "") === "" && !tick.pending) { tick.pending = true; setTimeout(() => { tick.pending = false; render(); }, 4000); }
+    });
+    $$("[data-from]").forEach((el) => { el.style.width = `${Math.min(100, Math.max(0, ((now - Number(el.dataset.from)) / Number(el.dataset.len)) * 100))}%`; });
+  }
+  async function refreshChip() {
+    try {
+      const n = await api("network");
+      st.net = n;
+      st.skew = n.chainTime - Date.now() / 1000;
+      const chip = $("#chip");
+      chip.hidden = false;
+      chip.querySelector(".dot").className = `dot${n.started ? "" : " off"}`;
+      const name = { 56: "BNB Chain", 97: "BSC Testnet" }[st.cfg.chainId] || `Chain ${st.cfg.chainId}`;
+      chip.querySelector("span").textContent = n.currentEpoch === null ? name : `${name} · Epoch ${n.currentEpoch.toLocaleString("en-US")}`;
+    } catch { /* keep last */ }
+  }
+
+  // ------------------------------------------------------------------------------------------- events
+  // Re-render unless the user is typing in the page (keeps half-filled forms intact).
+  const softRender = () => { const a = document.activeElement; if (!(a && view.contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName))) render(); };
+  async function runGuarded(el, fn) {
+    if (el) el.disabled = true;
+    try {
+      const r = await fn();
+      if (r !== "stay") {
+        render();
+        // The indexer serves finalized blocks only; refresh again once the new state has been indexed.
+        setTimeout(softRender, 4000);
+        setTimeout(softRender, 12000);
+      }
+    } catch (e) {
+      if (!e.reported) toast(esc(reason(e)), "err", 7000);
+    } finally {
+      if (el) el.disabled = false;
+    }
+  }
+  document.addEventListener("click", (ev) => {
+    const c = ev.target.closest("[data-copy]");
+    if (c) {
+      ev.preventDefault();
+      navigator.clipboard?.writeText(c.dataset.copy).then(() => toast("Copied", "ok", 1500), () => {});
+      return;
+    }
+    const tk = ev.target.closest("[data-ticket]");
+    if (tk && tk.tagName === "BUTTON") {
+      st.ticket[tk.dataset.ticket] = tk.dataset.v;
+      render();
+      return;
+    }
+    const lt = ev.target.closest("[data-lt]");
+    if (lt) { st.lotTicket = lt.dataset.lt; render(); return; }
+    const mx = ev.target.closest("[data-max]");
+    if (mx) { mx.closest("form").amount.value = mx.dataset.max; return; }
+    const row = ev.target.closest(".book tbody tr[data-price]");
+    if (row) {
+      if (st.ticket.mode !== "limit") { st.ticket.mode = "limit"; st.ticket.side = row.classList.contains("ask") ? "buy" : "sell"; render().then(() => { const f = $("[data-form=ticket]"); if (f) { f.price.value = row.dataset.price; updateTicket(); } }); }
+      else { const f = $("[data-form=ticket]"); if (f) { f.price.value = row.dataset.price; updateTicket(); } }
+      return;
+    }
+    const el = ev.target.closest("[data-act]");
+    if (!el || !actions[el.dataset.act]) return;
+    ev.preventDefault();
+    runGuarded(el, () => actions[el.dataset.act](el));
+  });
+  document.addEventListener("change", (ev) => {
+    if (ev.target.matches("select[data-ticket=quote]")) { st.ticket.quote = ev.target.value; render(); }
+  });
+  document.addEventListener("input", (ev) => { if (ev.target.closest("[data-form=ticket]")) updateTicket(); });
+  document.addEventListener("submit", (ev) => {
+    const f = ev.target;
+    ev.preventDefault();
+    if (f.id === "search") {
+      const q = f.q.value.trim();
+      const lot = q.match(/^(?:lot\s*)?#(\d+)$/i) || q.match(/^lot\s*(\d+)$/i);
+      if (lot) location.hash = `#/lot/${lot[1]}`;
+      else if (E.isAddress(q)) location.hash = `#/miner/${E.getAddress(q)}`;
+      else if (/^\d+$/.test(q)) location.hash = `#/epoch/${q}`;
+      else toast("Enter an epoch number, an address or #lot", "err", 3000);
+      return;
+    }
+    const name = f.dataset.form;
+    if (forms[name]) runGuarded(f.querySelector("button:not([type=button])"), () => forms[name](f));
+  });
+  $("#connect").addEventListener("click", connect);
+  window.addEventListener("hashchange", () => { st.sendLot = null; render(); window.scrollTo(0, 0); });
+  if (window.ethereum?.on) {
+    window.ethereum.on("accountsChanged", async (accs) => {
+      st.account = accs[0] ? E.getAddress(accs[0]) : null;
+      st.signer = st.account ? await new E.BrowserProvider(window.ethereum, "any").getSigner(st.account).catch(() => null) : null;
+      paintConnect();
+      render();
+    });
+    window.ethereum.on("chainChanged", () => render());
+  }
+
+  (async () => {
+    try {
+      st.cfg = await api("config");
+    } catch (e) {
+      view.innerHTML = `<div class="panel center"><h1>API unavailable</h1><p>${esc(e.message)}</p></div>`;
+      return;
+    }
+    if (window.ethereum) {
+      try { // silent reconnect: eth_accounts never prompts
+        const accs = await window.ethereum.request({ method: "eth_accounts" });
+        if (accs && accs.length) {
+          st.provider = new E.BrowserProvider(window.ethereum, "any");
+          st.signer = await st.provider.getSigner(accs[0]);
+          st.account = E.getAddress(accs[0]);
+        }
+      } catch { /* stay disconnected */ }
+    }
+    paintConnect();
+    render();
+    refreshChip();
+    setInterval(tick, 1000);
+    setInterval(() => { refreshChip(); if (location.hash.replace(/^#\/?/, "") === "") render(); }, 20000);
+  })();
+})();

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ProofMint</title>
+  <meta name="description" content="GPU proof-of-work mining for $PROOF, verified on BNB Smart Chain.">
+  <meta name="color-scheme" content="dark light">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2 21 7v10l-9 5-9-5V7z' fill='%235ef0b6'/%3E%3Cpath d='M12 7.5 16.5 10v4L12 16.5 7.5 14v-4z' fill='%230a0c0d'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="bar-in">
+      <a class="logo" href="#/" aria-label="ProofMint home">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7z" fill="var(--accent)"/><path d="M12 7.5 16.5 10v4L12 16.5 7.5 14v-4z" fill="var(--bg)"/></svg>
+        <span>ProofMint</span>
+      </a>
+      <nav id="nav">
+        <a href="#/">Overview</a>
+        <a href="#/explorer">Explorer</a>
+        <a href="#/trade">Trade</a>
+        <a href="#/portfolio">Portfolio</a>
+        <a href="#/mine">Mine</a>
+      </nav>
+      <div class="bar-right">
+        <span id="chip" class="chip" hidden><i class="dot"></i><span></span></span>
+        <button id="connect" class="btn primary sm">Connect</button>
+      </div>
+    </div>
+  </header>
+  <div class="strip">Unaudited pre-launch build. Never share your seed phrase.</div>
+  <main id="view" aria-live="polite"><div class="skeleton"></div></main>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <footer class="foot">
+    <span>ProofMint · MIT</span>
+    <a href="https://github.com/derivativescalculation/Proofmint" target="_blank" rel="noopener">GitHub</a>
+  </footer>
+  <script src="vendor/ethers-6.13.4.umd.min.js"
+          integrity="sha384-6Zl0Pc8zjSz8KvmNeXRvUQgY4ryFb+BwDvKCmLYcBME0joAaru491tQgi9B7zsMM"></script>
+  <script src="app.js"></script>
+</body>
+</html>

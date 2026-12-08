@@ -1,0 +1,303 @@
+"""Browser end-to-end test of the web app: headless Chrome drives the real UI against a local chain with the
+full system deployed, through an injected EIP-1193 wallet that forwards to anvil (dev accounts are unlocked
+there, so no key is involved). Every action is checked against chain state afterwards.
+
+Skipped unless anvil, a Chrome/Chromium binary (or $CHROME) and the `websockets` package are available."""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+from eth_account import Account
+from web3 import Web3
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+websockets = pytest.importorskip("websockets")
+import deploy_system  # noqa: E402
+from indexer.api import Api, make_handler  # noqa: E402
+from indexer.assistant import answer  # noqa: E402
+from indexer.indexer import Indexer  # noqa: E402
+from test_indexer_api import ALICE, BOB, DEPLOYER, _port, _send  # noqa: E402
+
+CHROME_PATHS = [os.environ.get("CHROME", ""), r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+
+
+def _chrome():
+    for p in CHROME_PATHS:
+        if p and Path(p).exists():
+            return p
+    for name in ("google-chrome", "chromium", "chromium-browser", "chrome"):
+        if shutil.which(name):
+            return shutil.which(name)
+    return None
+
+
+WALLET = """
+window.ethereum = { on() {}, removeListener() {},
+  async request({ method, params }) {
+    if (method === 'eth_requestAccounts' || method === 'eth_accounts') return ['%s'];
+    if (method.startsWith('wallet_')) return null;
+    const r = await fetch('%s', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: params || [] }) });
+    const j = await r.json();
+    if (j.error) throw Object.assign(new Error(j.error.message), { code: j.error.code, data: j.error.data });
+    return j.result;
+  } };
+"""
+
+
+@pytest.fixture(scope="module")
+def chain():
+    chrome = _chrome()
+    if not shutil.which("anvil") or not chrome:
+        pytest.skip("anvil and Chrome/Chromium required")
+    port = _port()
+    anvil = subprocess.Popen(["anvil", "--port", str(port), "--silent"])
+    rpc = f"http://127.0.0.1:{port}"
+    w3 = Web3(Web3.HTTPProvider(rpc))
+    for _ in range(100):
+        if w3.is_connected():
+            break
+        time.sleep(0.1)
+    dep, alice, bob = Account.from_key(DEPLOYER), Account.from_key(ALICE), Account.from_key(BOB)
+    sysrec = deploy_system.deploy_system(w3, dep, "ci-lots", dep.address)
+    abi = lambda n: json.loads((ROOT / f"miner/proofminer/abi/{n}.json").read_text())
+    c = {k: w3.eth.contract(sysrec[k], abi=abi(k)) for k in ("ProofMining", "MiningLots", "ProofToken", "ProofMarket", "LotMarket")}
+    usdt = w3.eth.contract(sysrec["quotes"]["USDT"], abi=deploy_system.artifact("MockERC20")["abi"])
+    m, lots, tok, market, lotm = (c[k] for k in ("ProofMining", "MiningLots", "ProofToken", "ProofMarket", "LotMarket"))
+    _send(w3, dep, m.functions.openEpoch())
+    n = 0
+    for who, k in ((alice, 3), (bob, 1)):
+        for _ in range(k):
+            n += 1
+            _send(w3, dep, m.functions.submit(0, who.address, 0, n, 1))
+    w3.provider.make_request("evm_increaseTime", [90])
+    w3.provider.make_request("evm_mine", [])
+    _send(w3, dep, m.functions.claim(0, alice.address))  # bob claims through the UI
+    _send(w3, alice, lots.functions.issueLots(10))
+    _send(w3, alice, lots.functions.withdraw(5 * 10**18, alice.address))
+    _send(w3, alice, tok.functions.approve(market.address, 2**256 - 1))
+    _send(w3, alice, market.functions.placeSell(usdt.address, 3 * 10**18, 2 * 10**18, 0))  # order 1
+    _send(w3, dep, usdt.functions.mint(bob.address, 1000 * 10**18))
+    _send(w3, bob, usdt.functions.approve(market.address, 2**256 - 1))
+    _send(w3, bob, market.functions.placeBuy(usdt.address, 2 * 10**18, 3 * 10**18, 0))  # order 2
+    _send(w3, alice, lots.functions.setApprovalForAll(lotm.address, True))
+    _send(w3, alice, lotm.functions.list(2, usdt.address, 5 * 10**18, 0))
+    _send(w3, bob, usdt.functions.approve(lotm.address, 2**256 - 1))
+    _send(w3, bob, lotm.functions.placeBid(usdt.address, 4 * 10**18, 2, 0))  # bid 1
+    _send(w3, alice, lots.functions.setApprovalForAll(lotm.address, False))  # the UI must request approvals itself
+    w3.provider.make_request("anvil_mine", [80])
+
+    tmp = Path(tempfile.mkdtemp())
+    db = str(tmp / "index.db")
+    idx = Indexer(rpc, sysrec, db, [], step=500, confirmations=0)
+    while idx.sync_once():
+        pass
+    threading.Thread(target=idx.run, args=(0.5,), daemon=True).start()
+    http = _port()
+    srv = ThreadingHTTPServer(("127.0.0.1", http), make_handler(Api(rpc, sysrec, db), answer))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield {"w3": w3, "rpc": rpc, "app": f"http://127.0.0.1:{http}", "chrome": chrome, "tmp": tmp, "alice": alice.address, "bob": bob.address,
+           "m": m, "lots": lots, "tok": tok, "market": market, "lotm": lotm, "lot_size": lots.functions.lotSize().call()}
+    srv.shutdown()
+    anvil.terminate()
+
+
+class Browser:
+    def __init__(self, ws, chain):
+        self.ws, self.c, self.n, self.script = ws, chain, 0, None
+
+    async def call(self, method, **params):
+        self.n += 1
+        my = self.n
+        await self.ws.send(json.dumps({"id": my, "method": method, "params": params}))
+        while True:
+            msg = json.loads(await self.ws.recv())
+            if msg.get("id") == my:
+                return msg.get("result", msg)
+
+    async def js(self, expr):
+        r = await self.call("Runtime.evaluate", expression=expr, awaitPromise=True, returnByValue=True)
+        return r.get("result", {}).get("value")
+
+    async def wait(self, expr, timeout=20):
+        for _ in range(int(timeout * 10)):
+            v = await self.js(expr)
+            if v:
+                return v
+            await asyncio.sleep(0.1)
+        raise AssertionError(f"timed out waiting for: {expr}")
+
+    async def as_account(self, addr):
+        if self.script:
+            await self.call("Page.removeScriptToEvaluateOnNewDocument", identifier=self.script)
+        self.script = (await self.call("Page.addScriptToEvaluateOnNewDocument", source=WALLET % (addr, self.c["rpc"])))["identifier"]
+
+    async def goto(self, route):
+        await self.call("Page.navigate", url=f"{self.c['app']}/?t={time.time()}#/{route}")
+        await self.wait("!!document.querySelector('main') && !document.querySelector('main .skeleton')")
+
+    async def act(self, selector, fill=None):
+        """Optionally fills inputs, clicks `selector`, and waits for the final toast of the action."""
+        await self.wait(f"!!document.querySelector({json.dumps(selector)})")
+        if fill:
+            await self.js(fill)
+        await self.js("document.querySelector('#toast').hidden = true; document.querySelector('#toast').innerText = ''")
+        await self.js(f"document.querySelector({json.dumps(selector)}).click()")
+        t = await self.wait("(t => !document.querySelector('#toast').hidden && (/failed/.test(t) || (/confirmed/.test(t) && !/^Approve/.test(t))) && t)"
+                            "(document.querySelector('#toast').innerText)", timeout=60)
+        self.c["w3"].provider.make_request("anvil_mine", [70])  # past anvil's "finalized" lag so the indexer sees it
+        await asyncio.sleep(3)  # indexer poll + API cache
+        return t
+
+
+def run_browser(chain, scenario):
+    port = _port()
+    proc = subprocess.Popen([chain["chrome"], "--headless=new", "--disable-gpu", f"--remote-debugging-port={port}",
+                             f"--user-data-dir={chain['tmp'] / 'chrome'}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        tabs = None
+        for _ in range(100):
+            try:
+                tabs = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json"))
+                break
+            except OSError:
+                time.sleep(0.2)
+        assert tabs, "Chrome did not start"
+        url = [t for t in tabs if t["type"] == "page"][0]["webSocketDebuggerUrl"]
+
+        async def main():
+            async with websockets.connect(url, max_size=80_000_000) as ws:
+                b = Browser(ws, chain)
+                await b.call("Page.enable")
+                await b.call("Runtime.enable")
+                await scenario(b)
+
+        asyncio.run(main())
+    finally:
+        proc.terminate()
+
+
+def test_web_app_end_to_end(chain):
+    c = chain
+    lots, tok, market, lotm, m = c["lots"].functions, c["tok"].functions, c["market"].functions, c["lotm"].functions, c["m"].functions
+    LOT, BOBA, ALI = c["lot_size"], c["bob"], c["alice"]
+    owned = lambda a: json.load(urllib.request.urlopen(f"{c['app']}/api/lots?owner={a}"))["lots"]
+
+    async def scenario(b: Browser):
+        # every page renders without error and without horizontal overflow, desktop and phone
+        await b.as_account(BOBA)
+        for w, h, mobile in ((1366, 900, False), (375, 812, True)):
+            await b.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=mobile)
+            for r in ("", "explorer", "explorer/proofs", "explorer/miners", "epoch/0", f"miner/{ALI}", "lot/1", "trade", "trade/lots", "portfolio", "mine"):
+                await b.goto(r)
+                await asyncio.sleep(0.3)
+                v = await b.js("({w: innerWidth, sw: document.documentElement.scrollWidth, t: document.querySelector('main').innerText})")
+                assert v["sw"] <= v["w"], f"/{r} overflows at {w}px"
+                assert "Unavailable" not in v["t"] and "Not found" not in v["t"], f"/{r}: {v['t'][:200]}"
+        await b.call("Emulation.clearDeviceMetricsOverride")
+
+        # bob: silent reconnect, claim, issue, withdraw, redeem, send
+        await b.goto("portfolio")
+        assert (await b.js("document.querySelector('#connect').textContent")).startswith("0x90F7")
+        t = await b.act("[data-act=claim]")
+        assert "confirmed" in t and m.claimed(0, BOBA).call(), t
+        await b.goto("portfolio")
+        prog = lots.progress(BOBA).call()
+        t = await b.act("[data-form=issue] button", "document.querySelector('[data-form=issue] [name=n]').value = '3'")
+        assert "confirmed" in t and lots.balanceOf(BOBA).call() == 3 and lots.progress(BOBA).call() == prog - 3 * LOT, t
+        await b.goto("portfolio")
+        bal = tok.balanceOf(BOBA).call()
+        t = await b.act("[data-form=withdraw] button:not([type=button])", "document.querySelector('[data-form=withdraw] [name=amount]').value = '1.25'")
+        assert "confirmed" in t and tok.balanceOf(BOBA).call() == bal + 125 * 10**16, t
+        mine = owned(BOBA)
+        assert len(mine) == 3
+        await b.goto("portfolio")
+        bal = tok.balanceOf(BOBA).call()
+        t = await b.act(f"[data-act=redeem][data-id='{mine[0]}']")
+        assert "confirmed" in t and lots.isRedeemed(mine[0]).call() and tok.balanceOf(BOBA).call() == bal + LOT, t
+        await b.goto("portfolio")
+        await b.js(f"document.querySelector(\"[data-act=sendOpen][data-id='{mine[1]}']\").click()")
+        t = await b.act(f"[data-form=send][data-id='{mine[1]}'] button:not([type=button])",
+                        f"document.querySelector(\"[data-form=send][data-id='{mine[1]}'] [name=to]\").value = '{ALI}'")
+        assert "confirmed" in t and lots.ownerOf(mine[1]).call() == ALI, t
+
+        # bob: market buy routed to alice's ask, buy a listed lot, limit ask with expiry, cancel it
+        await b.goto("trade")
+        bal = tok.balanceOf(BOBA).call()
+        t = await b.act("[data-form=ticket] button.block", "document.querySelector('[data-form=ticket] [name=amount]').value = '0.5'")
+        assert "confirmed" in t and tok.balanceOf(BOBA).call() == bal + 5 * 10**17, t
+        await b.goto("trade/lots")
+        t = await b.act("[data-act=buyListing][data-id='2']")
+        assert "confirmed" in t and lots.ownerOf(2).call() == BOBA, t
+        await b.goto("trade")
+        await b.js("document.querySelector('[data-ticket=mode][data-v=limit]').click()")
+        await b.wait("!!document.querySelector('[data-form=ticket] [name=price]')")
+        await b.js("document.querySelector('[data-ticket=side][data-v=sell]').click()")
+        await b.wait("document.querySelector('[data-ticket=side][data-v=sell]').classList.contains('on')")
+        nxt = market.nextOrderId().call()
+        t = await b.act("[data-form=ticket] button.block",
+                        "(f => { f.price.value = '4.5'; f.amount.value = '0.25'; f.hours.value = '24'; })(document.querySelector('[data-form=ticket]'))")
+        o = market.getOrder(nxt).call()
+        assert "confirmed" in t and o[0] == BOBA and o[1] == 0 and o[3] == 45 * 10**17 and o[4] == 25 * 10**16 and o[7] > 0, (t, o)
+        await b.goto("trade")
+        t = await b.act(f"[data-act=cancelOrder][data-id='{nxt}']")
+        assert "confirmed" in t and not market.isActive(nxt).call(), t
+
+        # alice: market sell routed into bob's bid, sell lots into bob's lot bid, list + cancel, place a lot bid
+        await b.as_account(ALI)
+        await b.goto("trade")
+        await b.js("document.querySelector('[data-ticket=side][data-v=sell]').click()")
+        await b.wait("document.querySelector('[data-ticket=side][data-v=sell]').classList.contains('on')")
+        t = await b.act("[data-form=ticket] button.block", "document.querySelector('[data-form=ticket] [name=amount]').value = '1'")
+        assert "confirmed" in t and market.getOrder(2).call()[4] == 2 * 10**18, t
+        a_lots = owned(ALI)
+        await b.goto("trade/lots")
+        t = await b.act("[data-act=sellToBid][data-id='1']", "document.querySelector('[data-n=\"1\"]').value = '2'")
+        assert "confirmed" in t and all(lots.ownerOf(i).call() == BOBA for i in a_lots[:2]), t
+        lid = owned(ALI)[0]
+        await b.goto("trade/lots")
+        t = await b.act("[data-form=list] button.block",
+                        f"(f => {{ f.id.value = '{lid}'; f.price.value = '7'; }})(document.querySelector('[data-form=list]'))")
+        assert "confirmed" in t and lotm.listings(lid).call()[0] == ALI, t
+        await b.goto("trade/lots")
+        t = await b.act(f"[data-act=cancelListing][data-id='{lid}']")
+        assert "confirmed" in t and lots.ownerOf(lid).call() == ALI, t
+        await b.goto("trade/lots")
+        await b.js("document.querySelector('[data-lt=bid]').click()")
+        await b.wait("!!document.querySelector('[data-form=bid]')")
+        nb = lotm.nextBidId().call()
+        t = await b.act("[data-form=bid] button.block", "(f => { f.price.value = '3'; f.qty.value = '1'; })(document.querySelector('[data-form=bid]'))")
+        assert "confirmed" in t and lotm.bids(nb).call()[0] == ALI, t
+
+        # a failing transaction surfaces a readable error instead of hanging
+        await b.goto("portfolio")
+        t = await b.act("[data-form=withdraw] button:not([type=button])", "document.querySelector('[data-form=withdraw] [name=amount]').value = '999999'")
+        assert "failed" in t, t
+
+        # estimator and assistant panels
+        await b.goto("mine")
+        await b.js("document.querySelector('[data-form=profit] button').click()")
+        assert "Profit" in await b.wait("document.querySelector('#profit').innerText")
+        await b.js("document.querySelector('[data-form=assist] [name=question]').value = 'my miner says MEM_OBJECT_ALLOCATION_FAILURE'")
+        await b.js("document.querySelector('[data-form=assist] button').click()")
+        assert "preflight" in await b.wait("(t => t.includes('preflight') && t)(document.querySelector('#assist').innerText)")
+
+    run_browser(c, scenario)

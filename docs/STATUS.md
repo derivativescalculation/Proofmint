@@ -36,7 +36,7 @@ Still owed before mainnet: external audit.
 | Component | Status |
 |---|---|
 | OpenCL backend (default, any vendor) | Implemented. 47.1–47.2 MH/s on a GTX 1660 SUPER (measured) |
-| CUDA backend (NVIDIA, NVRTC) | Implemented and bit-exact with OpenCL. 39.38 MH/s (measured; slower than OpenCL, so not the default). 24-hour stability run in progress |
+| CUDA backend (NVIDIA, NVRTC) | Implemented and bit-exact with OpenCL. 39.38 MH/s (measured; slower than OpenCL, so not the default). 24-hour stability run: run 1 was interrupted after 2 h 01 m when the local test chain (anvil) exited (254 proofs accepted, 0 rejected until then; the miner kept running and retried); run 2 in progress |
 | Multi-device (`--devices`) | Implemented. Tested with two workers on one GPU; **untested on two or more physical GPUs** |
 | Memory pre-flight, telemetry, finalized-block job reads, background job refresh | Implemented, exercised on BSC mainnet (tPROOF) |
 | Solo mining, claims, lots commands (`lots status/issue/withdraw/redeem`) | Implemented; lots commands tested against anvil |
@@ -49,9 +49,10 @@ Still owed before mainnet: external audit.
 |---|---|
 | Independent auditor (`reference/audit.py`) | Implemented. Re-derives proofs, challenges, claims, mints and lots (provenance, ownership, redemption, backing). Mutation-tested. Works from logs or receipts |
 | Pool server (`pool/`) | Implemented; end-to-end test on anvil (shares, rejections, on-chain proofs, Merkle payouts, claims) |
-| Indexer, public API, analytics, anomaly detection (`indexer/`) | Implemented; 6 integration tests against real chain activity (every returned tx verified on-chain) |
+| Indexer, public API, analytics, anomaly detection (`indexer/`) | Implemented; 10 integration tests against real chain activity (every returned tx verified on-chain), including the container entrypoint |
 | AI mining assistant (`indexer/assistant.py`) | Implemented: Claude (`claude-opus-5-5`, server-side refusal fallback) when an API key is configured, rule-based otherwise; strips anything key-like from input; advisory only |
-| Web application | **Not started** |
+| Web application (`web/`) | Implemented: network overview with live epoch countdown, explorer (epochs, proofs, miners, lots), PROOF order book with routed market orders and limit orders, lot listings and bids, portfolio (claim, issue, withdraw, redeem, send lots), mining guide, estimator, assistant. Browser end-to-end test drives every write action through the UI and checks chain state; all pages checked for overflow at 1366 px and 375 px. Not yet tested with real wallet extensions (MetaMask, Rabby, Trust) |
+| Hosting (`Dockerfile`, `railway.json`, `indexer/serve.py`) | Container built and run locally against a chain with the full system; Railway deployment not yet created |
 
 ## Parameters
 

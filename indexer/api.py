@@ -58,6 +58,12 @@ class Api:
                     "lotSize": str(self.lots.functions.lotSize().call()) if self.lots else "0",
                     "contracts": {k: v for k, v in system.items() if k in ("ProofMining", "ProofToken", "MiningLots", "ProofMarket", "LotMarket", "Treasury")},
                     "quotes": system.get("quotes", {})}
+        lot_market = c("LotMarket", "LotMarket") if system.get("LotMarket") else None
+        erc20 = json.loads((ABI / "ProofToken.json").read_text())
+        self.cfg["takerFeeBps"] = self.market.functions.takerFeeBps().call() if self.market else 0
+        self.cfg["lotTakerFeeBps"] = lot_market.functions.takerFeeBps().call() if lot_market else 0
+        self.cfg["quoteDecimals"] = {a: self.w3.eth.contract(Web3.to_checksum_address(a), abi=erc20).functions.decimals().call()
+                                     for a in self.cfg["quotes"].values()}
         self._cache: dict[str, tuple[float, object]] = {}
         self.lock = threading.Lock()
 
@@ -151,6 +157,37 @@ class Api:
                 "lotSize": self.cfg["lotSize"], "owner": owner, "redeemed": lf.isRedeemed(lot_id).call(),
                 "history": sorted(hist, key=lambda e: (e["block"], e["logIndex"]))}
 
+    def lots_owned(self, owner: str):
+        """Current lots of `owner`, reconstructed from indexed ERC-721 Transfer events (and checked live)."""
+        owner = Web3.to_checksum_address(owner)
+        holders = {}
+        with self.db() as db:
+            for e in analytics.rows(db, "lots", "Transfer"):
+                holders[int(e["tokenId"])] = e["to"]
+        ids = sorted(i for i, h in holders.items() if h == owner)
+        live = []
+        for i in ids:
+            try:
+                if self.lots.functions.ownerOf(i).call() == owner:
+                    live.append(i)
+            except Exception:
+                pass
+        return {"owner": owner, "lots": live, "lotSize": self.cfg["lotSize"]}
+
+    def claimable(self, account: str):
+        """Epochs where `account` has work, the window has closed and nothing was claimed yet."""
+        account = Web3.to_checksum_address(account)
+        f = self.mining.functions
+        now = self.w3.eth.get_block("latest")["timestamp"]
+        with self.db() as db:
+            epochs = sorted({p["epoch"] for p in analytics.rows(db, "mining", "ProofInscribed")
+                             if account in (p["beneficiary"], p["submitter"])})
+        out = []
+        for e in epochs:
+            if now >= f.epochEnd(e).call() + self.cfg["submissionGrace"] and not f.claimed(e, account).call()                     and f.workOf(e, account).call() > 0:
+                out.append({"epoch": e, "estimated": str(f.pendingReward(e, account).call())})
+        return {"account": account, "claimable": out}
+
     def market_view(self):
         out = {"orders": [], "trades": [], "listings": [], "bids": []}
         if self.market:
@@ -214,7 +251,7 @@ def make_handler(api: Api, assistant):
                 if route == "config":
                     return self._json(api.cfg)
                 if route == "network":
-                    return self._json(api.cached("network", 5, api.network))
+                    return self._json(api.cached("network", 2, api.network))
                 if route == "epochs" and len(parts) == 3:
                     return self._json({"epoch": int(parts[2]), "proofs": api.proofs(10_000, epoch=int(parts[2]))})
                 if route == "epochs":
@@ -227,8 +264,12 @@ def make_handler(api: Api, assistant):
                     return self._json(api.cached(f"miners{lim}", 10, lambda: api.miners(lim)))
                 if route == "lots" and len(parts) == 3 and api.lots:
                     return self._json(api.lot(int(parts[2])))
+                if route == "lots" and api.lots and "owner" in q:
+                    return self._json(api.lots_owned(q["owner"][0]))
+                if route == "claimable" and len(parts) == 3:
+                    return self._json(api.claimable(parts[2]))
                 if route == "market":
-                    return self._json(api.cached("market", 5, api.market_view))
+                    return self._json(api.cached("market", 2, api.market_view))
                 if route == "anomalies":
                     with api.db() as db:
                         return self._json(analytics.anomalies(db, api.cfg["epochLength"]))

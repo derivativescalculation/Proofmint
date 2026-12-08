@@ -24,10 +24,12 @@ GPU proof-of-work mining for **$PROOF**, verified and settled entirely on BNB Sm
 | Autolykos v2 GPU miner (OpenCL default, CUDA optional, multi-device) | Implemented; OpenCL 47.2 MH/s and CUDA 39.4 MH/s measured on a GTX 1660 SUPER |
 | On-chain proof verification, epochs, emission, claims (`ProofMining`, `ProofToken`) | Implemented; tested; earlier version exercised on BSC mainnet with tPROOF |
 | Mining lots: ERC-721, issuance from verified entitlement, redemption, direct withdrawal (`MiningLots`) | Implemented; tested locally; not deployed |
-| P2P marketplace: PROOF order book (`ProofMarket`), lot listings and any-lot bids (`LotMarket`), fee treasury | Implemented; unit-tested; invariant suites pending; not deployed |
+| P2P marketplace: PROOF order book (`ProofMarket`), lot listings and any-lot bids (`LotMarket`), fee treasury | Implemented; unit, invariant and reentrancy tests; not deployed |
 | Mining pool with non-custodial Merkle payouts (`pool/`, `PoolPayout`) | Implemented; tested locally |
 | Independent auditor (proofs, challenges, claims, lots, supply) | Implemented; mutation-tested |
-| Indexer / public API, AI mining assistant, web app | In progress / not started |
+| Indexer, public API, AI mining assistant | Implemented; integration-tested against real chain activity |
+| Web app (`web/`): network, explorer, PROOF order book, lot market, portfolio (claims, lots), mining guide | Implemented; browser end-to-end test (headless Chrome, every action checked on-chain) |
+| Hosting: one container (indexer + API + web) for Railway | Implemented ([docs/DEPLOY_RAILWAY.md](docs/DEPLOY_RAILWAY.md)); not yet deployed |
 
 ## Planned launch parameters
 
@@ -53,6 +55,8 @@ These are verified against the contracts by `contracts/test/LaunchParameters.t.s
 | [docs/MAINNET_READINESS.md](docs/MAINNET_READINESS.md), [docs/MAINNET_TEST.md](docs/MAINNET_TEST.md) | Mainnet readiness and the bounded mainnet test run (tPROOF) |
 | [docs/STEP3_CUDA.md](docs/STEP3_CUDA.md) | GPU backends, measured benchmarks and methodology |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Decision log |
+| [docs/DEPLOY_RAILWAY.md](docs/DEPLOY_RAILWAY.md) | Hosting the web app, API and indexer on Railway |
+| [docs/GO_LIVE.md](docs/GO_LIVE.md) | Go-live checklist |
 
 ## Layout
 
@@ -61,6 +65,8 @@ contracts/   Foundry: ProofToken (capped BEP-20), ProofMining (epochs, on-chain 
              MiningLots (ERC-721 lots), ProofMarket + LotMarket (P2P marketplace), Treasury, PoolPayout,
              lib/Autolykos2.sol (on-chain PoW verifier)
 pool/        Mining pool server (share verification, on-chain proofs, Merkle payouts)
+indexer/     Chain indexer (SQLite), public API, analytics, mining assistant, container entrypoint (serve.py)
+web/         Web app (static, no build step; ethers vendored with an integrity hash)
 miner/       GPU miner: OpenCL and CUDA kernels, multi-GPU, telemetry, memory pre-flight
 reference/   Python reference PoW, job format, independent auditor
 tools/       Deployment, cross-implementation checks, benchmarks, JavaScript verifier

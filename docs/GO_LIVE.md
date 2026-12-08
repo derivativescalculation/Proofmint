@@ -30,10 +30,10 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 | # | Item | Owner | Status |
 |---|---|---|---|
 | B1 | OpenCL miner (default), CUDA backend, multi-device, pre-flight, telemetry | Dev | ✅ |
-| B2 | CUDA 24-hour stability run (`deployments/stability/`) | Dev | 🔄 (finishes ~06:50, 2026-12-09) |
+| B2 | CUDA 24-hour stability run (`deployments/stability/`) | Dev | 🔄 run 2 finishes ~08:57, 2026-12-09 (run 1 interrupted at 2 h 01 m: the local anvil chain exited; 254 accepted, 0 rejected before that) |
 | B3 | Pool server and client, Merkle payouts (local tests) | Dev | ✅ |
 | B4 | GPU pool run (real GPU workers against the pool server) | Dev | ⬜ (after B2 frees the GPU) |
-| B5 | Indexer + public API + analytics/anomaly detection: test and commit | Dev | ✅ (6 integration tests against real chain activity) |
+| B5 | Indexer + public API + analytics/anomaly detection: test and commit | Dev | ✅ (10 integration tests against real chain activity) |
 | B6 | AI mining assistant (Claude API with rule-based fallback; never in the reward path) | Dev | ✅ (rule fallback tested; live Claude answers need E5) |
 | B7 | Windows miner package (PyInstaller), SHA-256 checksums, reproducible build script | Dev | ⬜ |
 | B8 | Linux miner instructions and tests (OpenCL/CUDA) | Dev | ⬜ |
@@ -44,12 +44,13 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 
 | # | Item | Owner | Status |
 |---|---|---|---|
-| C1 | Web app: dashboard, network stats, proof/epoch explorer, miner pages, reward history | Dev | ⬜ |
-| C2 | Web app: wallet connect (BSC), account overview, claims, lots (issue/withdraw/redeem/transfer) | Dev | ⬜ |
-| C3 | Web app: marketplace (PROOF order book, lot listings, any-lot bids, cancel, history) | Dev | ⬜ |
-| C4 | Web app: miner download and setup guide, profitability estimator, assistant panel | Dev | ⬜ |
+| C1 | Web app: dashboard, network stats, proof/epoch explorer, miner pages, reward history | Dev | ✅ |
+| C2 | Web app: wallet connect (BSC), account overview, claims, lots (issue/withdraw/redeem/transfer) | Dev | ✅ (browser E2E with an injected test wallet; real wallet extensions still to test, C7) |
+| C3 | Web app: marketplace (PROOF order book, lot listings, any-lot bids, cancel, history) | Dev | ✅ |
+| C4 | Web app: miner download and setup guide, profitability estimator, assistant panel | Dev | ✅ (download links follow B7) |
 | C5 | User guides: mining, pools, lots, marketplace, wallet safety, FAQ, risk disclosures | Dev | ⬜ |
 | C6 | Terms of use and privacy notice (legal text) | **Owner** + legal | ⬜ |
+| C7 | Manual pass with real wallets (MetaMask, Rabby, Trust/WalletConnect) on BSC testnet or a fork | Dev + Owner | ⬜ |
 
 ## Phase D — Security gate (required before mainnet)
 
@@ -67,7 +68,7 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 |---|---|---|---|
 | E1 | Treasury owner: a multisig (e.g. Safe) address for marketplace fees | **Owner** | ⬜ |
 | E2 | Launch deployer: fresh hardware-wallet or Safe-controlled key (not the `.env` test key), funded with ~0.02 BNB | **Owner** | ⬜ |
-| E3 | Hosting: domain; web app (static hosting); API + indexer server; production RPC with log access (paid provider) | **Owner** (accounts) / Dev (setup) | ⬜ |
+| E3 | Hosting on **Railway** (decided): one service runs indexer + API + web (`Dockerfile`, `railway.json`, docs/DEPLOY_RAILWAY.md); domain; production RPC with log access (paid provider) | **Owner** (Railway project, domain, RPC) / Dev (setup) | 🔄 container ready and tested locally |
 | E4 | Official pool: server host, operator key, PoolPayout deployment, fee (1%) confirmation | **Owner** / Dev | ⬜ |
 | E5 | `ANTHROPIC_API_KEY` and spending limit for the assistant (optional; rule-based fallback otherwise) | **Owner** | ⬜ |
 | E6 | Source verification on BscScan (API key) / Sourcify for every contract | Dev (needs E3 key) | ⬜ |
@@ -92,7 +93,7 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 1. Final lot size (A12).
 2. Audit firm engagement and budget (D1, D2), legal review (D5), bug bounty (D4).
 3. Treasury multisig address (E1) and a launch deployer key on a hardware wallet (E2).
-4. Domain and hosting accounts, plus a paid BSC RPC with log access (E3).
+4. Domain, the Railway project, and a paid BSC RPC with log access (E3).
 5. Official pool decision and host (E4).
 6. Optional `ANTHROPIC_API_KEY` (E5) and a code-signing certificate (B9).
 7. Launch date and announcement (E8).

@@ -101,7 +101,7 @@ def env(tmp_path_factory, monkeypatch_module=None):
     srv = ThreadingHTTPServer(("127.0.0.1", http_port), make_handler(api, answer))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield {"w3": w3, "base": f"http://127.0.0.1:{http_port}", "m": m, "lots": lots, "tok": tok,
-           "alice": alice.address, "bob": bob.address}
+           "alice": alice.address, "bob": bob.address, "rpc": rpc, "sysrec": sysrec, "lotm": lotm}
     srv.shutdown()
     proc.terminate()
 
@@ -172,3 +172,64 @@ def test_assistant_rule_fallback_and_secret_stripping(env, monkeypatch):
     from indexer.assistant import sanitize
     assert "private_key" not in sanitize({"private_key": "x", "nested": {"seed_phrase": "y", "ok": 1}})
     assert sanitize({"nested": {"seed_phrase": "y", "ok": 1}}) == {"nested": {"ok": 1}}
+
+
+def test_config_exposes_fees_and_quote_decimals(env):
+    cfg = get(env, "/api/config")
+    assert cfg["takerFeeBps"] == 50 and cfg["lotTakerFeeBps"] == 50
+    assert cfg["quoteDecimals"] == {a: 18 for a in cfg["quotes"].values()}
+
+
+def test_lots_owned_and_claimable(env):
+    lots = env["lots"].functions
+    owned = get(env, f"/api/lots?owner={env['alice'].lower()}")
+    assert owned["owner"] == env["alice"]
+    assert owned["lots"] == [i for i in range(1, 11) if i != 2]  # lot 2 is escrowed by the lot market
+    assert all(lots.ownerOf(i).call() == env["alice"] for i in owned["lots"])
+    assert lots.ownerOf(2).call() == env["lotm"].address
+    assert get(env, f"/api/lots?owner={env['bob']}")["lots"] == []
+    cl = get(env, f"/api/claimable/{env['bob']}")
+    assert cl["account"] == env["bob"] and cl["claimable"] == []  # epoch 0 was claimed in setup
+    assert env["m"].functions.claimed(0, env["bob"]).call()
+
+
+def test_web_app_is_served_with_pinned_ethers(env):
+    import base64
+    import hashlib
+    import re
+    html = urllib.request.urlopen(env["base"] + "/", timeout=30).read().decode()
+    assert "<title>ProofMint</title>" in html and "Unaudited pre-launch build" in html
+    sri = re.search(r'src="(vendor/ethers-[^"]+)"\s+integrity="sha384-([^"]+)"', html)
+    assert sri, "ethers must be loaded from the vendored copy with an integrity hash"
+    vendored = urllib.request.urlopen(f"{env['base']}/{sri.group(1)}", timeout=30).read()
+    assert base64.b64encode(hashlib.sha384(vendored).digest()).decode() == sri.group(2)
+    for asset in ("app.js", "style.css"):
+        assert urllib.request.urlopen(f"{env['base']}/{asset}", timeout=30).status == 200
+    if shutil.which("node"):
+        subprocess.run(["node", "--check", str(ROOT / "web/app.js")], check=True)
+
+
+def test_container_entrypoint_indexes_and_serves(env, tmp_path):
+    """indexer.serve (the Railway entrypoint) configured only through environment variables."""
+    import os
+    port = _port()
+    e = dict(os.environ, PORT=str(port), PROOFMINT_RPC=env["rpc"], PROOFMINT_SYSTEM_JSON=json.dumps(env["sysrec"]),
+             PROOFMINT_DB=str(tmp_path / "data" / "index.db"), PROOFMINT_STEP="500", PROOFMINT_INTERVAL="0.5")
+    e.pop("ANTHROPIC_API_KEY", None)
+    proc = subprocess.Popen([sys.executable, "-m", "indexer.serve"], cwd=ROOT, env=e)
+    try:
+        base, proofs = f"http://127.0.0.1:{port}", None
+        for _ in range(120):
+            try:
+                proofs = json.load(urllib.request.urlopen(base + "/api/proofs", timeout=5))
+                if len(proofs) == 4:
+                    break
+            except OSError:
+                pass
+            time.sleep(0.5)
+        assert proofs is not None and len(proofs) == 4
+        assert json.load(urllib.request.urlopen(base + "/api/config", timeout=5))["contracts"]["ProofMining"] == env["sysrec"]["ProofMining"]
+        assert b"ProofMint" in urllib.request.urlopen(base + "/", timeout=5).read()
+    finally:
+        proc.terminate()
+        proc.wait(10)
