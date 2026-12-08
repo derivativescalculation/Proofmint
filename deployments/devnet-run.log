@@ -1,0 +1,18 @@
+01:53:23 ProofMint miner | NVIDIA GeForce GTX 1660 SUPER | chain 31337 | contract 0x5FbDB2315678afecb367f032d93F642f64180aa3
+01:53:23 beneficiary 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC | submitter 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 | N=67,108,864 | epoch 120s + grace 30s
+01:53:23 epoch 3 has started; opening it on-chain
+01:53:24 epoch 3: challenge 79568fc9cb498db8... min difficulty 1,048,576
+01:53:28   building table: 3.45s
+01:53:28  46.71 MH/s | epoch 3 d=1,401,571,770 | found 0 accepted 0 rejected 0 | epoch share now 0.0000 PROOF | 67C 100W fan 73% VRAM 2839/6144 MiB
+01:53:44  46.34 MH/s | epoch 3 d=1,382,941,566 | found 0 accepted 0 rejected 0 | epoch share now 0.0000 PROOF | 68C 100W fan 73% VRAM 2839/6144 MiB
+01:54:03   accepted  epoch 3 nonce 0x5b21b6e64bd0b20a d=1,404,407,599 gas 1,087,337
+01:54:04  46.17 MH/s | epoch 3 d=1,389,546,633 | found 1 accepted 1 rejected 0 | epoch share now 50.0000 PROOF | 69C 100W fan 74% VRAM 2839/6144 MiB
+01:54:24  46.93 MH/s | epoch 3 d=1,409,699,152 | found 1 accepted 1 rejected 0 | epoch share now 50.0000 PROOF | 71C 103W fan 75% VRAM 2839/6144 MiB
+01:54:44  46.95 MH/s | epoch 3 d=1,406,763,373 | found 1 accepted 1 rejected 0 | epoch share now 50.0000 PROOF | 72C 103W fan 76% VRAM 2839/6144 MiB
+01:54:54   accepted  epoch 3 nonce 0x5b21b6e6d70d6380 d=1,377,175,091 gas 1,036,037
+01:55:04  46.25 MH/s | epoch 3 d=1,379,842,805 | found 2 accepted 2 rejected 0 | epoch share now 50.0000 PROOF | 72C 100W fan 77% VRAM 2839/6144 MiB
+01:55:21 epoch 4 has started; opening it on-chain
+01:55:22 epoch 4: challenge 27f7f81155253196... min difficulty 1,048,576
+01:55:25   building table: 3.37s
+01:55:25  46.47 MH/s | epoch 4 d=1,401,100,238 | found 2 accepted 2 rejected 0 | epoch share now 0.0000 PROOF | 74C 103W fan 81% VRAM 2839/6144 MiB
+01:55:46  46.84 MH/s | epoch 4 d=1,408,506,387 | found 2 accepted 2 rejected 0 | epoch share now 0.0000 PROOF | 72C 99W fan 81% VRAM 2839/6144 MiB

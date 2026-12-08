@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {ProofToken} from "./ProofToken.sol";
+import {Autolykos2} from "./lib/Autolykos2.sol";
+
+/// @title ProofMining
+/// @notice Issues $PROOF to GPU miners for Autolykos v2 proof-of-work that is verified on-chain.
+///
+/// Mining model (see spec/PROTOCOL.md):
+///  - Time is divided into fixed-length epochs (by block.timestamp, not block number, because BSC
+///    block times change across hard forks). Each epoch emits a fixed reward set by the schedule.
+///  - Each epoch has a challenge that cannot be predicted before the epoch opens. A miner searches
+///    for a nonce whose Autolykos v2 hit over the job header is below 2^256 / d. The miner picks
+///    the difficulty d, as long as d >= the epoch's minimum. A valid solution credits d units of work.
+///  - When the epoch closes, its reward is split pro rata to credited work. Every hash has the same
+///    expected reward whatever d the miner picks, so large miners submit rarely and small miners
+///    can submit often enough to keep variance low.
+///  - The job header binds chain id, this contract, epoch, challenge, beneficiary and relayer tip.
+///    Anyone (including a relayer without the miner's key) can submit a solution, but it can
+///    only ever credit the beneficiary it was mined for.
+contract ProofMining {
+    struct Config {
+        uint64 epochLength; // seconds per epoch
+        uint64 submissionGrace; // seconds after an epoch ends during which its solutions are still accepted
+        uint32 tableSize; // Autolykos table size N
+        uint256 initialEpochReward; // $PROOF (18 decimals) emitted per epoch before the first halving
+        uint64 halvingInterval; // epochs between reward halvings
+        uint256 minDifficultyFloor; // lowest allowed per-solution difficulty
+        uint64 targetSubmissions; // solutions per epoch the minimum difficulty steers toward
+    }
+
+    struct EpochState {
+        bytes32 challenge;
+        uint256 minDifficulty;
+        uint256 totalWork;
+        uint64 submissions;
+    }
+
+    bytes32 public constant JOB_TAG = keccak256("ProofMint.v1.job");
+    uint256 public constant MAX_DIFFICULTY = 1 << 128;
+    uint256 public constant MAX_TIP_BPS = 10_000;
+
+    ProofToken public immutable token;
+    uint256 public immutable genesis;
+    uint256 public immutable epochLength;
+    uint256 public immutable submissionGrace;
+    uint32 public immutable tableSize;
+    uint256 public immutable initialEpochReward;
+    uint256 public immutable halvingInterval;
+    uint256 public immutable minDifficultyFloor;
+    uint256 public immutable targetSubmissions;
+
+    mapping(uint256 epoch => EpochState) internal _epochs;
+    mapping(uint256 epoch => mapping(address account => uint256)) public workOf;
+    mapping(uint256 epoch => mapping(address account => bool)) public claimed;
+    mapping(bytes32 solutionKey => bool) public spent;
+
+    uint256 public lastOpenedEpoch;
+    bytes32 public entropy;
+    /// @notice Sequential number of accepted proofs (the protocol's "inscription number").
+    uint256 public proofCount;
+
+    event EpochOpened(uint256 indexed epoch, bytes32 challenge, uint256 minDifficulty);
+    event ProofInscribed(
+        uint256 indexed proofId,
+        uint256 indexed epoch,
+        address indexed beneficiary,
+        address submitter,
+        uint64 nonce,
+        uint256 difficulty,
+        uint16 tipBps,
+        uint256 hit
+    );
+    event Claimed(uint256 indexed epoch, address indexed account, uint256 amount);
+
+    error InvalidConfig();
+    error EpochNotOpen();
+    error SubmissionWindowClosed();
+    error DifficultyOutOfRange();
+    error InvalidTip();
+    error ZeroBeneficiary();
+    error DuplicateSolution();
+    error InsufficientWork();
+    error EpochNotFinal();
+    error AlreadyClaimed();
+    error NothingToClaim();
+
+    constructor(Config memory c) {
+        if (
+            c.epochLength == 0 || c.halvingInterval == 0 || c.tableSize == 0 || c.targetSubmissions == 0
+                || c.minDifficultyFloor == 0 || c.minDifficultyFloor > MAX_DIFFICULTY || c.initialEpochReward == 0
+        ) revert InvalidConfig();
+
+        genesis = block.timestamp;
+        epochLength = c.epochLength;
+        submissionGrace = c.submissionGrace;
+        tableSize = c.tableSize;
+        initialEpochReward = c.initialEpochReward;
+        halvingInterval = c.halvingInterval;
+        minDifficultyFloor = c.minDifficultyFloor;
+        targetSubmissions = c.targetSubmissions;
+
+        // Sum over all epochs of (R >> (e / H)) is at most 2 * R * H, so the cap can never block a claim.
+        token = new ProofToken(2 * c.initialEpochReward * c.halvingInterval);
+
+        bytes32 challenge = keccak256(abi.encode(JOB_TAG, block.chainid, address(this), blockhash(block.number - 1)));
+        _epochs[0] = EpochState(challenge, c.minDifficultyFloor, 0, 0);
+        emit EpochOpened(0, challenge, c.minDifficultyFloor);
+    }
+
+    // ----------------------------------------------------------------------------------------
+    // Mining
+    // ----------------------------------------------------------------------------------------
+
+    /// @notice Opens the current epoch if nobody has yet. Miners call this when an epoch starts quietly.
+    function openEpoch() external {
+        _sync();
+    }
+
+    /// @notice Submits one Autolykos v2 solution for `epoch`, crediting `difficulty` units of work.
+    /// @param tipBps share of the credited work paid to `msg.sender` (the relayer); bound into the header
+    function submit(uint256 epoch, address beneficiary, uint16 tipBps, uint64 nonce, uint256 difficulty) external {
+        _sync();
+        EpochState storage es = _epochs[epoch];
+        bytes32 challenge = es.challenge;
+        if (challenge == bytes32(0)) revert EpochNotOpen();
+        if (block.timestamp >= epochEnd(epoch) + submissionGrace) revert SubmissionWindowClosed();
+        if (difficulty < es.minDifficulty || difficulty > MAX_DIFFICULTY) revert DifficultyOutOfRange();
+        if (tipBps > MAX_TIP_BPS) revert InvalidTip();
+        if (beneficiary == address(0)) revert ZeroBeneficiary();
+
+        bytes32 header = _jobHeader(epoch, challenge, beneficiary, tipBps);
+        bytes32 key = keccak256(abi.encodePacked(header, nonce));
+        if (spent[key]) revert DuplicateSolution();
+        spent[key] = true;
+
+        uint256 h = Autolykos2.hit(header, nonce, uint32(epoch), tableSize);
+        if (h >= type(uint256).max / difficulty) revert InsufficientWork();
+
+        uint256 tip = difficulty * tipBps / MAX_TIP_BPS;
+        workOf[epoch][beneficiary] += difficulty - tip;
+        if (tip != 0) workOf[epoch][msg.sender] += tip;
+        es.totalWork += difficulty;
+        es.submissions += 1;
+        entropy = keccak256(abi.encode(entropy, key, h));
+
+        emit ProofInscribed(++proofCount, epoch, beneficiary, msg.sender, nonce, difficulty, tipBps, h);
+    }
+
+    // ----------------------------------------------------------------------------------------
+    // Rewards
+    // ----------------------------------------------------------------------------------------
+
+    /// @notice Mints `account`'s pro-rata share of a finalized epoch. Anyone may call it for any account.
+    function claim(uint256 epoch, address account) public returns (uint256 amount) {
+        if (block.timestamp < epochEnd(epoch) + submissionGrace) revert EpochNotFinal();
+        if (claimed[epoch][account]) revert AlreadyClaimed();
+        uint256 work = workOf[epoch][account];
+        if (work == 0) revert NothingToClaim();
+        claimed[epoch][account] = true;
+        amount = Math.mulDiv(epochReward(epoch), work, _epochs[epoch].totalWork);
+        token.mint(account, amount);
+        emit Claimed(epoch, account, amount);
+    }
+
+    function claimMany(uint256[] calldata epochList, address account) external returns (uint256 total) {
+        for (uint256 i; i < epochList.length; ++i) {
+            total += claim(epochList[i], account);
+        }
+    }
+
+    // ----------------------------------------------------------------------------------------
+    // Views
+    // ----------------------------------------------------------------------------------------
+
+    function currentEpoch() public view returns (uint256) {
+        return (block.timestamp - genesis) / epochLength;
+    }
+
+    function epochEnd(uint256 epoch) public view returns (uint256) {
+        return genesis + (epoch + 1) * epochLength;
+    }
+
+    function epochReward(uint256 epoch) public view returns (uint256) {
+        uint256 halvings = epoch / halvingInterval;
+        return halvings >= 256 ? 0 : initialEpochReward >> halvings;
+    }
+
+    function epochState(uint256 epoch) external view returns (EpochState memory) {
+        return _epochs[epoch];
+    }
+
+    /// @notice The 32-byte Autolykos message a miner hashes for this job.
+    function jobHeader(uint256 epoch, address beneficiary, uint16 tipBps) external view returns (bytes32) {
+        bytes32 challenge = _epochs[epoch].challenge;
+        if (challenge == bytes32(0)) revert EpochNotOpen();
+        return _jobHeader(epoch, challenge, beneficiary, tipBps);
+    }
+
+    /// @notice Reward `account` would receive for `epoch` if the epoch closed with the current work totals.
+    function pendingReward(uint256 epoch, address account) external view returns (uint256) {
+        uint256 total = _epochs[epoch].totalWork;
+        if (total == 0 || claimed[epoch][account]) return 0;
+        return Math.mulDiv(epochReward(epoch), workOf[epoch][account], total);
+    }
+
+    // ----------------------------------------------------------------------------------------
+    // Internals
+    // ----------------------------------------------------------------------------------------
+
+    function _jobHeader(uint256 epoch, bytes32 challenge, address beneficiary, uint16 tipBps)
+        internal
+        view
+        returns (bytes32)
+    {
+        return keccak256(abi.encode(JOB_TAG, block.chainid, address(this), epoch, challenge, beneficiary, tipBps));
+    }
+
+    /// @dev Opens the current epoch. Its challenge mixes the previous challenge with entropy from every
+    ///      accepted solution, so nobody can know it before the epoch starts. The minimum difficulty
+    ///      retargets toward `targetSubmissions`, moving at most 2x per epoch and halving for each idle epoch.
+    function _sync() internal {
+        uint256 current = currentEpoch();
+        uint256 last = lastOpenedEpoch;
+        if (current == last) return;
+
+        EpochState storage prev = _epochs[last];
+        uint256 d = prev.minDifficulty;
+        uint256 next;
+        if (current == last + 1) {
+            next = Math.mulDiv(d, prev.submissions, targetSubmissions);
+            if (next < d / 2) next = d / 2;
+            if (next > d * 2) next = d * 2;
+        } else {
+            uint256 idle = current - last - 1;
+            next = idle >= 128 ? 0 : d >> idle;
+        }
+        if (next < minDifficultyFloor) next = minDifficultyFloor;
+        if (next > MAX_DIFFICULTY) next = MAX_DIFFICULTY;
+
+        bytes32 challenge = keccak256(abi.encode(prev.challenge, entropy, current));
+        _epochs[current] = EpochState(challenge, next, 0, 0);
+        lastOpenedEpoch = current;
+        emit EpochOpened(current, challenge, next);
+    }
+}

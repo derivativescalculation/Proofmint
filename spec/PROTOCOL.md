@@ -1,0 +1,100 @@
+# ProofMint Protocol v1 — Mining Specification
+
+Status: prototype (devnet). Parameters marked *placeholder* are not tokenomics decisions.
+
+## 1. Proof-of-work function
+
+ProofMint uses **Autolykos v2** (Ergo) without modification:
+
+```
+hit(msg, nonce, h, N):
+  i     = BE64(last 8 bytes of H(msg || nonce)) mod N
+  f     = element(i)                                   # 31 bytes
+  J     = [BE32(E[t..t+4]) mod N for t in 0..31],  E = H(f || msg || nonce) || first 3 bytes of it
+  hit   = H(BE256(sum(element(j) for j in J)))         # read as a big-endian uint256
+
+element(j) = last 31 bytes of H(BE32(j) || BE32(h) || M)
+M          = BE64(0) || BE64(1) || ... || BE64(1023)   # 8192 bytes
+H          = BLAKE2b-256
+```
+
+- `msg` (32 bytes): the ProofMint job header (section 2).
+- `nonce`: 8 bytes, chosen by the miner, hashed big-endian.
+- `h`: the epoch number, 4 bytes big-endian. A new epoch means a new table.
+- `N`: table size (`tableSize`), fixed at deployment. Devnet and testnet use 2^26 elements
+  (a 2 GiB table), which fits 4 GB+ GPUs.
+
+Mining is memory-bound. A miner precomputes all `N` elements (2^26 × 65 BLAKE2b compressions,
+about 3.4 s on a GTX 1660 SUPER). After that, each nonce costs 3 compressions plus 33 random
+32-byte table reads. A verifier needs no table: it recomputes the 33 elements it needs.
+
+The implementations are bit-exact with each other and with Ergo's official test vector
+(height 614400, N = 70,464,240, nonce 0x3105 → hit `0002fcb1…412a`):
+
+| Implementation | Location | Checked against Ergo vector |
+|---|---|---|
+| Python reference | `reference/autolykos2.py` | yes (`pytest reference`) |
+| Solidity verifier (BLAKE2b precompile 0x09) | `contracts/src/lib/Autolykos2.sol` | yes (`forge test`) |
+| OpenCL GPU kernel | `miner/proofminer/kernels/autolykos2.cl` | yes (`proofminer selftest --ergo`) |
+
+## 2. Job header
+
+```
+msg = keccak256(abi.encode(
+        keccak256("ProofMint.v1.job"), chainId, miningContract,
+        epoch, challenge[epoch], beneficiary, tipBps))
+```
+
+The header binds the chain id and contract, so a proof can't be replayed on another chain or
+deployment. It binds the epoch challenge, so no work can be done before the epoch opens. It binds
+the beneficiary and tip, so a proof can't be redirected. Anyone can submit a proof, but it always
+credits the beneficiary it was mined for.
+
+## 3. Validity and work credit
+
+A submission `(epoch, beneficiary, tipBps, nonce, d)` is accepted iff all of these hold:
+
+1. Epoch `epoch` was opened (it has a non-zero challenge).
+2. `block.timestamp < epochEnd(epoch) + submissionGrace`.
+3. `minDifficulty[epoch] <= d <= 2^128`, and `tipBps <= 10000`.
+4. `keccak256(msg || nonce)` has not been used before.
+5. `hit(msg, nonce, epoch, N) < (2^256 - 1) / d`.
+
+An accepted proof credits `d` units of work. `d * tipBps / 10000` goes to `msg.sender` (the
+relayer or pool that paid gas) and the rest to `beneficiary`. Each accepted proof gets a sequential
+`proofId` and emits `ProofInscribed`. That event holds everything needed to re-verify the proof
+from scratch.
+
+**Self-chosen difficulty.** A solution meets difficulty `d` with probability `1/d` per hash and
+earns `d` work. Expected credit per hash is therefore 1 whatever `d` is. Large miners pick a high
+`d` and submit rarely; small miners pick a low `d` and submit often enough to keep variance low.
+The epoch's `minDifficulty` exists only to cap how many submissions the chain processes.
+
+## 4. Epochs, challenge, difficulty floor
+
+- `epoch = (block.timestamp - genesis) / epochLength`. Epochs use timestamps, not block numbers,
+  because BSC block times have changed several times through hard forks.
+- An epoch is opened by the first state-changing call in it (`submit` or `openEpoch`):
+  `challenge[e] = keccak256(challenge[lastOpened], entropy, e)`. `entropy` is a hash chain over
+  every accepted proof, so the challenge cannot be known before the epoch opens.
+- An epoch that was never opened (no activity) cannot be mined, and its emission is never minted.
+- `minDifficulty[e] = clamp(minDifficulty[last] * submissions[last] / targetSubmissions, ×½, ×2)`,
+  halved once per idle epoch, never below `minDifficultyFloor`.
+- Reorgs: BSC has fast finality (a few seconds). Miners should read jobs with the `finalized`
+  block tag on mainnet (`--block-tag finalized`). Then a challenge they mine against cannot be
+  reorganized away.
+
+## 5. Emission and claims
+
+- `epochReward(e) = initialEpochReward >> (e / halvingInterval)` *(placeholder schedule)*.
+- Token cap = `2 × initialEpochReward × halvingInterval`. This is an upper bound on the whole
+  schedule, so the cap can never block a claim. `ProofToken` also enforces the cap itself.
+- After `epochEnd(e) + submissionGrace`, anyone can call `claim(e, account)`. It mints
+  `epochReward(e) × workOf[e][account] / totalWork[e]` to `account`, rounded down. Dust is never minted.
+
+## 6. Independent audit
+
+`python -m reference.audit --rpc … --contract …` re-verifies every `ProofInscribed` event in
+Python. It recomputes the header and hit, rejects duplicates, and checks per-account work, epoch
+totals, claimed amounts and total supply against the chain. It shares no code with the miner or
+the contracts.

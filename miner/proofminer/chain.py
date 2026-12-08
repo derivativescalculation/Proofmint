@@ -1,0 +1,110 @@
+"""ProofMining contract client.
+
+The miner never needs the beneficiary's private key: rewards are bound to the beneficiary address
+inside the PoW header. A separate low-value "submitter" key only pays gas for submit/claim
+transactions. Never use a wallet holding real funds as the submitter key.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+from eth_account import Account
+from web3 import Web3
+
+from reference.protocol import job_header
+
+ABI_DIR = Path(__file__).with_name("abi")
+SUBMIT_GAS = 1_400_000
+
+
+@dataclass
+class Job:
+    epoch: int
+    challenge: bytes
+    min_difficulty: int
+    header: bytes
+    epoch_end: int
+
+
+class Chain:
+    def __init__(self, rpc: str, contract: str, submitter_key: str | None = None, block_tag: str = "latest"):
+        self.w3 = Web3(Web3.HTTPProvider(rpc, request_kwargs={"timeout": 30}))
+        if not self.w3.is_connected():
+            raise ConnectionError(f"cannot reach RPC {rpc}")
+        self.address = Web3.to_checksum_address(contract)
+        self.mining = self.w3.eth.contract(self.address, abi=json.loads((ABI_DIR / "ProofMining.json").read_text()))
+        token = self.mining.functions.token().call()
+        self.token = self.w3.eth.contract(token, abi=json.loads((ABI_DIR / "ProofToken.json").read_text()))
+        self.chain_id = self.w3.eth.chain_id
+        self.block_tag = block_tag
+        self.account = Account.from_key(submitter_key) if submitter_key else None
+        f = self.mining.functions
+        self.table_size = f.tableSize().call()
+        self.epoch_length = f.epochLength().call()
+        self.grace = f.submissionGrace().call()
+
+    # -- reads -----------------------------------------------------------------------------------
+    def current_epoch(self) -> int:
+        return self.mining.functions.currentEpoch().call()
+
+    def last_opened(self) -> int:
+        return self.mining.functions.lastOpenedEpoch().call(block_identifier=self.block_tag)
+
+    def job(self, beneficiary: str, tip_bps: int) -> Job:
+        f = self.mining.functions
+        epoch = self.last_opened()
+        challenge, min_diff, _total, _subs = f.epochState(epoch).call(block_identifier=self.block_tag)
+        header = job_header(self.chain_id, self.address, epoch, challenge, beneficiary, tip_bps)
+        onchain = f.jobHeader(epoch, beneficiary, tip_bps).call(block_identifier=self.block_tag)
+        if onchain != header:
+            raise RuntimeError("contract job header differs from the independent reference computation")
+        return Job(epoch, challenge, min_diff, header, f.epochEnd(epoch).call())
+
+    def now(self) -> int:
+        return self.w3.eth.get_block("latest")["timestamp"]
+
+    def work_of(self, epoch: int, account: str) -> int:
+        return self.mining.functions.workOf(epoch, account).call()
+
+    def pending_reward(self, epoch: int, account: str) -> int:
+        return self.mining.functions.pendingReward(epoch, account).call()
+
+    def balance(self, account: str) -> int:
+        return self.token.functions.balanceOf(account).call()
+
+    def claimable_epochs(self, account: str, lookback: int = 500) -> list[int]:
+        f = self.mining.functions
+        now, out = self.now(), []
+        last = self.last_opened()
+        for e in range(max(0, last - lookback), last + 1):
+            if now >= f.epochEnd(e).call() + self.grace and not f.claimed(e, account).call() and f.workOf(e, account).call():
+                out.append(e)
+        return out
+
+    # -- writes ----------------------------------------------------------------------------------
+    def _send(self, fn, gas: int) -> dict:
+        if self.account is None:
+            raise RuntimeError("a submitter key is required to send transactions")
+        tx = fn.build_transaction(
+            {
+                "from": self.account.address,
+                "nonce": self.w3.eth.get_transaction_count(self.account.address, "pending"),
+                "gas": gas,
+                "gasPrice": self.w3.eth.gas_price,
+                "chainId": self.chain_id,
+            }
+        )
+        signed = self.account.sign_transaction(tx)
+        tx_hash = self.w3.eth.send_raw_transaction(signed.raw_transaction)
+        return self.w3.eth.wait_for_transaction_receipt(tx_hash, timeout=120)
+
+    def open_epoch(self) -> dict:
+        return self._send(self.mining.functions.openEpoch(), 200_000)
+
+    def submit(self, epoch: int, beneficiary: str, tip_bps: int, nonce: int, difficulty: int) -> dict:
+        return self._send(self.mining.functions.submit(epoch, beneficiary, tip_bps, nonce, difficulty), SUBMIT_GAS)
+
+    def claim_many(self, epochs: list[int], account: str) -> dict:
+        return self._send(self.mining.functions.claimMany(epochs, account), 120_000 + 60_000 * len(epochs))

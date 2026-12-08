@@ -1,0 +1,7 @@
+pyopencl>=2024.1
+numpy>=1.26
+nvidia-ml-py>=12
+web3>=7
+eth-abi>=5
+eth-account>=0.13
+pytest>=8

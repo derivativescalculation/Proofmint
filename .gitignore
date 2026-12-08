@@ -1,0 +1,14 @@
+contracts/out/
+contracts/cache/
+contracts/broadcast/
+__pycache__/
+*.pyc
+.pytest_cache/
+deployments/31337.json
+
+# secrets - never commit
+.env
+.env.*
+*.key
+keys/
+secrets/
