@@ -151,6 +151,16 @@ class Browser:
             await self.call("Page.removeScriptToEvaluateOnNewDocument", identifier=self.script)
         self.script = (await self.call("Page.addScriptToEvaluateOnNewDocument", source=WALLET % (addr, self.c["rpc"])))["identifier"]
 
+    async def connect_wallet(self, short_addr):
+        """Connects through the site's wallet modal (the injected test wallet appears under "On this device")."""
+        await self.wait("!!document.querySelector('#wallet-root .wm-trigger:not([aria-hidden])')")
+        if short_addr.lower() in ((await self.js("(document.querySelector('.wm-connected') || {}).innerText || ''")) or "").lower():
+            return
+        await self.js("document.querySelector('#wallet-root .wm-trigger').click()")
+        await self.wait("!!document.querySelector('.wm-section .wm-row')")
+        await self.js("document.querySelector('.wm-section .wm-row').click()")
+        await self.wait(f"(t => t.toLowerCase().includes({json.dumps(short_addr.lower())}))((document.querySelector('.wm-connected') || {{}}).innerText || '')", timeout=30)
+
     async def goto(self, route):
         await self.call("Page.navigate", url=f"{self.c['app']}/?t={time.time()}#/{route}")
         await self.wait("!!document.querySelector('main') && !document.querySelector('main .skeleton')")
@@ -217,7 +227,8 @@ def test_web_app_end_to_end(chain):
 
         # bob: silent reconnect, claim, issue, withdraw, redeem, send
         await b.goto("portfolio")
-        assert (await b.js("document.querySelector('#connect').textContent")).startswith("0x90F7")
+        await b.connect_wallet(BOBA[:4] + "…" + BOBA[-4:])
+        assert "0x90…b906" in (await b.js("document.querySelector('.wm-connected').innerText")).lower()
         t = await b.act("[data-act=claim]")
         assert "confirmed" in t and m.claimed(0, BOBA).call(), t
         await b.goto("portfolio")
@@ -264,6 +275,8 @@ def test_web_app_end_to_end(chain):
 
         # alice: market sell routed into bob's bid, sell lots into bob's lot bid, list + cancel, place a lot bid
         await b.as_account(ALI)
+        await b.goto("trade")
+        await b.connect_wallet(ALI[:4] + "…" + ALI[-4:])
         await b.goto("trade")
         await b.js("document.querySelector('[data-ticket=side][data-v=sell]').click()")
         await b.wait("document.querySelector('[data-ticket=side][data-v=sell]').classList.contains('on')")

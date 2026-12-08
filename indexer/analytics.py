@@ -97,15 +97,19 @@ def anomalies(db, epoch_length: int) -> dict:
 
 def profitability(hashrate_mhs: float, power_w: float, kwh_usd: float, proof_usd: float, network_hs: float,
                   epoch_reward: float, epoch_seconds: int, submissions_per_epoch: float, gas_per_submit: int,
-                  gas_price_gwei: float, bnb_usd: float) -> dict:
-    """Daily estimate assuming the network hashrate stays at `network_hs`. Not a guarantee of anything."""
+                  gas_price_gwei: float, bnb_usd: float, fee_bps: int = 0) -> dict:
+    """Daily estimate assuming the network hashrate stays at `network_hs`. Not a guarantee of anything.
+    `fee_bps` is the protocol mining fee taken from every claim (miners receive the rest)."""
     mine = hashrate_mhs * 1e6
     share = mine / (network_hs + mine) if network_hs + mine > 0 else 0
     epochs_day = 86400 / epoch_seconds
-    proof_day = epoch_reward * epochs_day * share
+    proof_day = epoch_reward * epochs_day * share * (1 - fee_bps / 10_000)
     gas_day = submissions_per_epoch * epochs_day * gas_per_submit * gas_price_gwei * 1e-9 * bnb_usd
     power_day = power_w * 24 / 1000 * kwh_usd
     revenue = proof_day * proof_usd
-    return {"share_of_network": share, "proof_per_day": proof_day, "revenue_usd_per_day": revenue,
+    cost = power_day + gas_day
+    return {"share_of_network": share, "network_hashrate": network_hs, "mining_fee_bps": fee_bps,
+            "break_even_proof_usd": cost / proof_day if proof_day else None,
+            "proof_per_day": proof_day, "revenue_usd_per_day": revenue,
             "electricity_usd_per_day": power_day, "gas_usd_per_day": gas_day, "profit_usd_per_day": revenue - power_day - gas_day,
             "note": "Estimate only. Network hashrate, PROOF price and gas change; past rewards do not predict future rewards."}

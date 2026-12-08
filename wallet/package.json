@@ -1,0 +1,27 @@
+{
+  "name": "proofmint-wallet",
+  "private": true,
+  "version": "1.0.0",
+  "description": "ProofMint wallet connect modal (wagmi injected connector + EIP-6963, deep links, QR); bundled into web/wallet.js",
+  "license": "MIT",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/modal.test.mjs"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
+    "qrcode": "^1.5.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "viem": "^2.58.10",
+    "wagmi": "^2.19.5"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
+    "esbuild": "^0.28.2",
+    "puppeteer-core": "^26.0.0",
+    "typescript": "^7.0.2"
+  }
+}

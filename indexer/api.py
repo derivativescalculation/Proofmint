@@ -41,7 +41,8 @@ from indexer.indexer import ABI, web3  # noqa: E402
 
 WEB = ROOT / "web"
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-                ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon"}
+                ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon",
+                ".woff2": "font/woff2"}
 STATIC_CACHE: dict = {}  # web/ is part of the image, so file contents never change while the process runs
 
 
@@ -276,7 +277,8 @@ class Api:
         cur = net["currentEpoch"] or 0
         return analytics.profitability(g("hashrate_mhs", 47), g("power_w", 100), g("kwh_usd", 0.10), g("proof_usd", 0.0),
                                        net["hashrateEstimate24"], f.epochReward(cur).call() / 1e18, self.cfg["epochLength"],
-                                       g("submissions_per_epoch", 4), 1_100_000, self.w3.eth.gas_price / 1e9, g("bnb_usd", 450))
+                                       g("submissions_per_epoch", 4), 1_100_000, self.w3.eth.gas_price / 1e9, g("bnb_usd", 450),
+                                       int(self.cfg.get("miningFeeBps") or 0))
 
 
 def make_handler(api: Api, assistant):
@@ -315,7 +317,8 @@ def make_handler(api: Api, assistant):
             if body is None:
                 body = STATIC_CACHE[f] = f.read_bytes()
             ctype = STATIC_TYPES.get(f.suffix, "application/octet-stream")
-            cache = "public, max-age=31536000, immutable" if rel.startswith("vendor/") else "no-cache"
+            cache = ("public, max-age=31536000, immutable" if rel.startswith(("vendor/", "fonts/"))
+                     else "public, max-age=86400" if rel.startswith("wallets/") else "no-cache")
             self._send(200, body, ctype, cache, (("X-Content-Type-Options", "nosniff"),))
 
         def log_message(self, *a):

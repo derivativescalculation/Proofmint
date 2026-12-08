@@ -2,11 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ProofMint</title>
-  <meta name="description" content="GPU proof-of-work mining for $PROOF, verified on BNB Smart Chain.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ProofMint · GPU proof-of-work on BNB Chain</title>
+  <meta name="description" content="Mine $PROOF with your GPU. Every proof is verified on-chain on BNB Smart Chain; rewards settle per epoch.">
   <meta name="color-scheme" content="dark light">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2 21 7v10l-9 5-9-5V7z' fill='%235ef0b6'/%3E%3Cpath d='M12 7.5 16.5 10v4L12 16.5 7.5 14v-4z' fill='%230a0c0d'/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#08090a">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2 21 7v10l-9 5-9-5V7z' fill='%236cf5c0'/%3E%3Cpath d='M12 7.5 16.5 10v4L12 16.5 7.5 14v-4z' fill='%2308090a'/%3E%3C/svg%3E">
+  <link rel="preload" href="fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -25,7 +28,7 @@
       </nav>
       <div class="bar-right">
         <span id="chip" class="chip" hidden><i class="dot"></i><span></span></span>
-        <button id="connect" class="btn primary sm">Connect</button>
+        <div id="wallet-root"><button class="btn primary sm wm-trigger" style="visibility:hidden" tabindex="-1" aria-hidden="true">Connect</button></div>
       </div>
     </div>
   </header>
@@ -33,11 +36,12 @@
   <main id="view" aria-live="polite"><div class="skeleton"></div></main>
   <div id="toast" class="toast" role="status" hidden></div>
   <footer class="foot">
-    <span>ProofMint · MIT</span>
-    <span class="foot-links"><a href="#/risks">Risks</a><a href="https://github.com/derivativescalculation/Proofmint" target="_blank" rel="noopener">GitHub</a></span>
+    <span class="brand"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7z" fill="var(--faint)"/><path d="M12 7.5 16.5 10v4L12 16.5 7.5 14v-4z" fill="var(--bg)"/></svg>ProofMint · open source, MIT</span>
+    <span class="foot-links"><a href="#/mine">Mine</a><a href="#/explorer">Explorer</a><a href="#/risks">Risks</a><a href="https://github.com/derivativescalculation/Proofmint" target="_blank" rel="noopener">GitHub</a></span>
   </footer>
   <script src="vendor/ethers-6.13.4.umd.min.js"
           integrity="sha384-6Zl0Pc8zjSz8KvmNeXRvUQgY4ryFb+BwDvKCmLYcBME0joAaru491tQgi9B7zsMM"></script>
+  <script src="wallet.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

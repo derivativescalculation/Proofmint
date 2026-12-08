@@ -160,6 +160,8 @@ def test_analytics_endpoints(env):
     pr = get(env, "/api/profitability?hashrate_mhs=47&power_w=100&kwh_usd=0.1&proof_usd=1")
     assert 0 <= pr["share_of_network"] <= 1
     assert "estimate" in pr["note"].lower() and pr["electricity_usd_per_day"] == 100 * 24 / 1000 * 0.1
+    assert pr["mining_fee_bps"] == 200  # the ci-lots deployment charges 2%; PROOF/day is net of it
+    assert pr["break_even_proof_usd"] == pytest.approx((pr["electricity_usd_per_day"] + pr["gas_usd_per_day"]) / pr["proof_per_day"])
 
 
 def test_assistant_rule_fallback_and_secret_stripping(env, monkeypatch):
@@ -198,7 +200,7 @@ def test_web_app_is_served_with_pinned_ethers(env):
     import hashlib
     import re
     html = urllib.request.urlopen(env["base"] + "/", timeout=30).read().decode()
-    assert "<title>ProofMint</title>" in html and "#/risks" in html
+    assert "<title>ProofMint" in html and "#/risks" in html and 'id="wallet-root"' in html
     sri = re.search(r'src="(vendor/ethers-[^"]+)"\s+integrity="sha384-([^"]+)"', html)
     assert sri, "ethers must be loaded from the vendored copy with an integrity hash"
     vendored = urllib.request.urlopen(f"{env['base']}/{sri.group(1)}", timeout=30).read()

@@ -17,3 +17,4 @@ pool/
 pool-data/
 deployments/stability/
 miner/proofminer/kernels/
+wallet/

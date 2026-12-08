@@ -133,7 +133,7 @@
           .join("")}</tbody></table></div>`
       : `<div class="empty">${esc(empty)}</div>`;
   const stat = (k, v, s = "") => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ""}</div>`;
-  const head = (title, sub = "", right = "") => `<div class="head"><div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ""}</div>${right}</div>`;
+  const head = (title, sub = "", right = "", eyebrow = "") => `<div class="head"><div>${eyebrow ? `<p class="eyebrow">${eyebrow}</p>` : ""}<h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ""}</div>${right}</div>`;
   const field = (label, inner, hint = "") => `<label class="field"><span><span>${label}</span>${hint}</span>${inner}</label>`;
   const inp = (name, attrs = "", unit = "") => `<div class="input"><input name="${name}" ${attrs}>${unit ? `<span class="unit">${unit}</span>` : ""}</div>`;
   const sel = (name, opts) => `<div class="input"><select name="${name}">${opts}</select></div>`;
@@ -164,24 +164,42 @@
   }
 
   // ------------------------------------------------------------------------------------------- wallet
-  async function connect() {
-    if (!window.ethereum) return toast("No wallet found. Install a browser wallet to transact.", "err");
-    try {
-      st.provider = new E.BrowserProvider(window.ethereum, "any");
-      await st.provider.send("eth_requestAccounts", []);
-      await ensureChain();
-      st.signer = await st.provider.getSigner();
-      st.account = await st.signer.getAddress();
-      paintConnect();
-      render();
-    } catch (e) {
-      toast(esc(reason(e)), "err");
-    }
+  // The wallet modal (web/wallet.js: wagmi injected connector + EIP-6963) owns the connection; this page signs
+  // through the EIP-1193 provider of whichever wallet it connected.
+  const walletSettling = () => !st.walletReady || /^(re)?connecting$/.test(st.walletStatus || "");
+  function onWallet(d) {
+    const addr = d && d.address && d.provider ? E.getAddress(d.address) : null;
+    const changed = addr !== st.account || !st.walletReady || (d && d.status) !== st.walletStatus;
+    st.account = addr;
+    st.walletStatus = d ? d.status : null;
+    st.walletReady = true;
+    st.provider = addr ? new E.BrowserProvider(d.provider, "any") : null;
+    st.signer = null;
+    if (changed && st.cfg) render();
   }
-  function paintConnect() {
-    const b = $("#connect");
-    b.textContent = st.account ? short(st.account) : "Connect";
-    b.className = st.account ? "btn sm mono" : "btn primary sm";
+  setTimeout(() => { if (!st.walletReady) { st.walletReady = true; if (st.cfg) render(); } }, 3000); // wallet script unavailable
+  window.addEventListener("proofmint:wallet", (e) => onWallet(e.detail));
+  if (window.ProofMintWallet?.state) onWallet(window.ProofMintWallet.state);
+
+  /** Opens the wallet modal and resolves once an account is connected (rejects quietly if it is closed). */
+  function connect() {
+    return new Promise((resolve, reject) => {
+      if (st.account) return resolve();
+      const w = window.ProofMintWallet;
+      if (!w) return reject(new Error("Wallet unavailable"));
+      let timer;
+      const done = (fn) => {
+        clearTimeout(timer);
+        window.removeEventListener("proofmint:wallet", onW);
+        window.removeEventListener("proofmint:wallet-modal", onM);
+        fn();
+      };
+      const onW = (e) => { if (e.detail?.address) done(resolve); };
+      const onM = () => { timer = setTimeout(() => { if (!st.account) done(() => reject(Object.assign(new Error("Not connected"), { reported: true }))); }, 1500); };
+      window.addEventListener("proofmint:wallet", onW);
+      window.addEventListener("proofmint:wallet-modal", onM);
+      w.open();
+    });
   }
   async function ensureChain() {
     const want = BigInt(st.cfg.chainId);
@@ -196,13 +214,11 @@
       await st.provider.send("wallet_addEthereumChain", [{ chainId: hex, chainName: bsc[0], rpcUrls: [bsc[1]], blockExplorerUrls: [bsc[2]],
         nativeCurrency: { name: "BNB", symbol: "BNB", decimals: 18 } }]);
     }
-    st.provider = new E.BrowserProvider(window.ethereum, "any");
   }
   async function needWallet() {
-    if (!st.signer) await connect();
-    if (!st.signer) throw new Error("Connect a wallet first");
+    await connect();
     await ensureChain();
-    st.signer = await st.provider.getSigner();
+    st.signer = await st.provider.getSigner(st.account);
   }
   const C = (key, abi) => new E.Contract(st.cfg.contracts[key], ABI[abi], st.signer);
   const erc20 = (a) => new E.Contract(a, ABI.erc20, st.signer);
@@ -235,57 +251,112 @@
   }
 
   // ------------------------------------------------------------------------------------------- overview
+  const CHECK = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12.5 10 17 19 7"/></svg>';
+  const clockHtml = (until) => `<div class="clock" data-clock="${until}">${["hrs", "min", "sec"].map((u, i) =>
+    `${i ? '<span class="sep">:</span>' : ""}<div class="unit"><span class="n" data-u="${i}">00</span><span class="u">${u}</span></div>`).join("")}</div>`;
+  const hitHex = (h) => { try { return BigInt(h).toString(16).padStart(64, "0"); } catch { return ""; } };
+
+  function chartHtml(epochs) {
+    const list = epochs.slice().sort((a, b) => a.epoch - b.epoch).slice(-48);
+    if (!list.length) return "";
+    // Fixed 48 slots ending at the latest epoch: history fills in from the right as the chain grows.
+    const SLOTS = 48, w = 10;
+    const last = list[list.length - 1].epoch;
+    const byEpoch = new Map(list.map((e) => [e.epoch, e]));
+    const max = Math.max(...list.map((e) => Number(e.hashrateEstimate) || 0), 1);
+    let bars = "";
+    for (let i = 0; i < SLOTS; i++) {
+      const ep = last - (SLOTS - 1 - i);
+      const e = ep >= 0 ? byEpoch.get(ep) : null;
+      const v = e ? Number(e.hashrateEstimate) || 0 : 0;
+      const h = v ? Math.max(3, (v / max) * 92) : 1.5;
+      const rect = `<rect class="bar${v ? " has" : ""}" x="${i * w + 2}" y="${100 - h}" width="${w - 4}" height="${h}"><title>Epoch ${ep}: ${e ? `${hs(v).replace(/<[^>]+>/g, "")}, ${e.proofs} proofs` : "no proofs"}</title></rect>`;
+      bars += ep >= 0 ? `<a href="#/epoch/${ep}">${rect}</a>` : rect;
+    }
+    const first = Math.max(0, last - (SLOTS - 1));
+    return `<div class="chart"><svg viewBox="0 0 ${SLOTS * w} 100" preserveAspectRatio="none" role="img" aria-label="Hashrate by epoch">${bars}</svg>
+      <div class="axis"><span>EPOCH ${first.toLocaleString("en-US")}</span><span>PEAK ${hs(max).replace(/<[^>]+>/g, "")}</span><span>EPOCH ${last.toLocaleString("en-US")}</span></div></div>`;
+  }
+
+  function ledgerHtml(proofs) {
+    if (!proofs.length) return `<div class="ledger"><div class="empty">The first inscriptions appear here when mining opens.</div></div>`;
+    return `<div class="ledger">${proofs.map((p) => {
+      const hx = hitHex(p.hit);
+      return `<a class="row" href="#/epoch/${esc(p.epoch)}">
+        <span class="id">#${String(p.proofId).padStart(4, "0")}</span>
+        <span class="hash" title="hit 0x${hx}"><i>0x</i>${hx.slice(0, 14)}<i>…</i>${hx.slice(-6)}</span>
+        <span class="addr">${esc(short(p.beneficiary))}</span>
+        <span class="faint mono">Epoch ${esc(p.epoch)}</span>
+        <span class="r faint mono">${ago(p.ts)}</span></a>`;
+    }).join("")}</div>`;
+  }
+
   async function overview() {
-    const [n, epochs, proofs, an] = await Promise.all([api("network"), api("epochs?limit=8"), api("proofs?limit=8"), api("anomalies").catch(() => ({ alerts: [] }))]);
+    const [n, epochs, proofs, an] = await Promise.all([api("network"), api("epochs?limit=48"), api("proofs?limit=8"), api("anomalies").catch(() => ({ alerts: [] }))]);
     st.net = n;
     st.skew = n.chainTime - Date.now() / 1000;
-    const L = st.cfg.epochLength;
+    const c = st.cfg;
+    const L = c.epochLength;
     const cur = n.currentEpoch;
     const start = n.epochEndsAt - L;
+    const s = sym();
     const supplyPct = Number((BigInt(n.totalSupply) * 10000n) / BigInt(n.cap)) / 100;
-    const live = n.started ? '<span class="tag live"><i class="dot"></i>Live</span>' : '<span class="tag warn">Not started</span>';
-    let h = `<section class="panel hero">
+    const opens = new Date(c.genesis * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+    const verified = c.chainId === 56 ? `https://repo.sourcify.dev/56/${c.contracts.ProofMining}` : null;
+    let h = `<section class="hero">
       <div>
-        <div class="epoch-n">${cur === null ? "Mining starts" : `Epoch ${cur.toLocaleString("en-US")}`} ${live}</div>
-        <div class="count" data-until="${n.epochEndsAt}">${mmss(n.epochEndsAt - chainNow())}</div>
-        <div class="progress"><i data-from="${start}" data-len="${L}" style="width:0"></i></div>
-        <div class="kv-row"><span>Reward <b>${tok(n.currentEpochReward || st.cfg.initialEpochReward, 2)} ${sym()}</b></span><span>${cur === null
-          ? `Opens ${new Date(st.cfg.genesis * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC`
-          : `${dur(L)} epochs`}</span></div>
+        <p class="eyebrow"><i class="dot ${n.started ? "live" : "off"}"></i>${n.started ? `Live on ${{ 56: "BNB Chain", 97: "BSC Testnet" }[c.chainId] || `chain ${c.chainId}`}` : `Mining opens ${esc(opens)} UTC`}</p>
+        <h1><span class="nw">GPU proof-of-work,</span><br><em class="nw">settled on-chain.</em></h1>
+        <p class="lede">Mine ${s} with your own GPU. The contract verifies every proof, and every epoch's reward is split by verified work. No pool or operator sits in between.</p>
+        <div class="cta"><a class="btn primary lg" href="#/mine">Start mining <span class="arrow">→</span></a><a class="btn lg ghost" href="#/explorer">Explore proofs</a></div>
+        <div class="trust">
+          ${verified ? `<a href="${verified}" target="_blank" rel="noopener">${CHECK}Source verified</a>` : ""}
+          <span>${CHECK}Immutable, no admin keys</span>
+          <a href="https://github.com/derivativescalculation/Proofmint" target="_blank" rel="noopener">${CHECK}Open source</a>
+        </div>
       </div>
-      <div class="stats">
-        ${stat("Hashrate", hs(n.hashrateEstimate24), "24-epoch average")}
-        ${stat("Supply", compact(Number(E.formatUnits(n.totalSupply))), `${supplyPct.toFixed(supplyPct < 1 ? 3 : 1)}% of ${compact(Number(E.formatUnits(n.cap)))}`)}
-        ${stat("Proofs", compact(n.proofCount), "verified on-chain")}
-        ${n.lots ? stat("Lots outstanding", compact(n.lots.outstanding), `${tok(n.lots.backingHeld, 0)} ${sym()} backing`) : stat("Epoch length", dur(L))}
+      <div class="epoch-card">
+        <div class="top"><span class="label">${cur === null ? "Mining opens in" : `Epoch ${cur.toLocaleString("en-US")} ends in`}</span>
+          ${n.started ? '<span class="tag live">Live</span>' : '<span class="tag warn">Pre-launch</span>'}</div>
+        ${clockHtml(n.epochEndsAt)}
+        <div class="progress"><i data-from="${start}" data-len="${L}" style="width:0"></i></div>
+        <dl>
+          <div><dt>Reward per epoch</dt><dd>${tok(n.currentEpochReward || c.initialEpochReward, 2)} ${s}</dd></div>
+          <div><dt>Epoch length</dt><dd>${dur(L)}</dd></div>
+          <div><dt>Mining fee</dt><dd>${c.miningFeeBps ? `${c.miningFeeBps / 100}%` : "None"}</dd></div>
+          <div><dt>Lot size</dt><dd>${c.contracts.MiningLots ? `${tok(c.lotSize)} ${s}` : "—"}</dd></div>
+        </dl>
+        <p class="card-note">Every ${dur(L)}, ${tok(n.currentEpochReward || c.initialEpochReward, 0)} ${s} is shared by all miners in proportion to their verified work${c.miningFeeBps ? ` (${100 - c.miningFeeBps / 100}% to miners, ${c.miningFeeBps / 100}% treasury fee)` : ""}. It halves every ${Number(c.halvingInterval).toLocaleString("en-US")} epochs.</p>
+      </div>
+    </section>
+    <section class="ribbon">
+      ${stat("Network hashrate", hs(n.hashrateEstimate24), "24-epoch average")}
+      ${stat("Proofs inscribed", compact(n.proofCount), "verified by the contract")}
+      ${stat("Supply mined", `${compact(Number(E.formatUnits(n.totalSupply)))}<span class="u">${s}</span>`, `${supplyPct.toFixed(supplyPct < 1 ? 3 : 1)}% of ${compact(Number(E.formatUnits(n.cap)))} cap`)}
+      ${n.lots ? stat("Lots outstanding", compact(n.lots.outstanding), `${tok(n.lots.backingHeld, 0)} ${s} held as backing`) : stat("Epochs mined", compact(n.lastOpenedEpoch))}
+    </section>`;
+    const chart = chartHtml(epochs);
+    if (chart) h += `<section class="section"><div class="section-h"><h2>Hashrate by epoch</h2><a href="#/explorer">All epochs →</a></div>${chart}</section>`;
+    h += `<section class="section"><div class="section-h"><h2>Latest inscriptions</h2><a href="#/explorer/proofs">All proofs →</a></div>${ledgerHtml(proofs)}</section>`;
+    h += `<section class="section"><div class="section-h"><h2>How it works</h2><a href="#/mine">Mining guide →</a></div>
+      <div class="how">
+        <div><span class="n">01 · HASH</span><h3>Your GPU does the work</h3><p>The miner runs Autolykos v2, a memory-hard algorithm, against the current epoch's on-chain challenge.</p></div>
+        <div><span class="n">02 · PROVE</span><h3>The chain checks it</h3><p>Every solution is verified by the contract before it counts. Accepted proofs are inscribed on-chain with their hash.</p></div>
+        <div><span class="n">03 · CLAIM</span><h3>Rewards settle each epoch</h3><p>Every ${dur(L)} the epoch's ${tok(c.initialEpochReward, 0)} ${s} is split by verified work. Take it as ${s} or as tradeable mining lots.</p></div>
       </div></section>`;
-    const check = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12.5 10 17 19 7"/></svg>';
-    const verified = st.cfg.chainId === 56 ? `https://repo.sourcify.dev/56/${st.cfg.contracts.ProofMining}` : null;
-    h += `<div class="trust">
-      ${verified ? `<a href="${verified}" target="_blank" rel="noopener">${check}Source verified</a>` : ""}
-      <span>${check}Immutable, no admin keys</span>
-      <span>${check}Every proof verified on-chain</span>
-      <a href="https://github.com/derivativescalculation/Proofmint" target="_blank" rel="noopener">${check}Open source</a>
-      ${st.cfg.miningFeeBps ? `<span>${check}${st.cfg.miningFeeBps / 100}% mining fee, fixed in the contract</span>` : ""}
-    </div>`;
-    h += `<div class="cols mt">
-      ${panel("Epochs", table(["Epoch", ">Proofs", ">Miners", ">Hashrate"], epochs.map((e) =>
-        [`<a href="#/epoch/${e.epoch}">${e.epoch.toLocaleString("en-US")}</a>`, e.proofs, e.miners, hs(e.hashrateEstimate)]), "No epochs yet"), '<a class="more" href="#/explorer">View all</a>')}
-      ${panel("Latest proofs", table(["Proof", "Miner", ">Difficulty", ">Age"], proofs.map((p) =>
-        [`<a href="#/epoch/${esc(p.epoch)}">#${esc(p.proofId)}</a>`, addr(p.beneficiary), compact(p.difficulty), when(p.ts)]), "No proofs yet"), '<a class="more" href="#/explorer/proofs">View all</a>')}
-    </div>`;
     const alerts = (an.alerts || []).slice(-5).reverse();
     if (alerts.length) {
-      h += `<div class="mt">${panel("Monitoring", table(["Signal", "Epoch", "Detail"], alerts.map(({ type, epoch, ...r }) =>
+      h += `<section class="section"><div class="section-h"><h2>Monitoring</h2></div>${panel(null, table(["Signal", "Epoch", "Detail"], alerts.map(({ type, epoch, ...r }) =>
         [`<span class="tag warn">${esc(String(type).replace(/_/g, " "))}</span>`, esc(epoch ?? "—"),
          `<span class="muted">${Object.entries(r).filter(([k]) => !["note", "tx", "lived_blocks"].includes(k)).map(([k, v]) => {
             const val = /hashrate|median/.test(k) ? hs(v).replace(/<[^>]+>/g, "") : k === "share" ? `${(v * 100).toFixed(1)}%`
               : /^0x[0-9a-fA-F]{40}$/.test(String(v)) ? short(v) : typeof v === "number" ? compact(v) : v;
             return `${esc(k.replace(/_/g, " "))} ${esc(val)}`;
-          }).join(" · ")}</span>`])))}</div>`;
+          }).join(" · ")}</span>`])))}</section>`;
     }
-    h += `<details class="more-info"><summary>Contracts ↓</summary>${panel(null, table(["Contract", "Address"], Object.entries(st.cfg.contracts).map(([k, a]) =>
-      [esc(k), `<span class="mono">${esc(a)}</span> ${copyBtn(a)}${explorerBase() ? ` <a class="icon-btn" href="${explorerBase()}/address/${esc(a)}" target="_blank" rel="noopener">${ICON.ext}</a>` : ""}`])))}</details>`;
+    h += `<section class="section"><div class="section-h"><h2>Contracts</h2><span class="faint mono" style="font-size:12px">${{ 56: "BNB SMART CHAIN", 97: "BSC TESTNET" }[c.chainId] || `CHAIN ${c.chainId}`}</span></div>
+      ${panel(null, table(["Contract", "Address", ""], Object.entries(c.contracts).map(([k, a]) =>
+        [esc(k), `<span class="mono">${esc(a)}</span>`, `<div class="r">${copyBtn(a)}${explorerBase() ? ` <a class="icon-btn" href="${explorerBase()}/address/${esc(a)}" target="_blank" rel="noopener" title="View on explorer">${ICON.ext}</a>` : ""}</div>`])))}</section>`;
     return h;
   }
 
@@ -305,7 +376,7 @@
       body = table(["Epoch", ">Proofs", ">Miners", ">Work", ">Hashrate"], es.map((e) =>
         [`<a href="#/epoch/${e.epoch}">${e.epoch.toLocaleString("en-US")}</a>`, e.proofs, e.miners, compact(e.work), hs(e.hashrateEstimate)]), "No epochs yet");
     }
-    return `${head("Explorer")}
+    return `${head("Explorer", "Every epoch, proof and miner, read from the chain.", "", "Ledger")}
       <form class="search" id="search"><div class="input"><input name="q" placeholder="Search epoch, address or lot #id" autocomplete="off" spellcheck="false"></div><button class="btn">Search</button></form>
       ${tabs}${panel(null, body)}`;
   }
@@ -317,7 +388,7 @@
     const d = await api(`epochs/${encodeURIComponent(n)}`);
     const work = d.proofs.reduce((s, p) => s + BigInt(p.difficulty), 0n);
     const miners = new Set(d.proofs.map((p) => p.beneficiary)).size;
-    return `${head(`Epoch ${Number(d.epoch).toLocaleString("en-US")}`, "", `<div class="inline"><a class="btn sm ghost" href="#/epoch/${Math.max(0, d.epoch - 1)}">←</a><a class="btn sm ghost" href="#/epoch/${d.epoch + 1}">→</a></div>`)}
+    return `${head(`Epoch ${Number(d.epoch).toLocaleString("en-US")}`, "", `<div class="inline"><a class="btn sm ghost" href="#/epoch/${Math.max(0, d.epoch - 1)}">←</a><a class="btn sm ghost" href="#/epoch/${d.epoch + 1}">→</a></div>`, "Ledger · Epoch")}
       <section class="panel statline">${stat("Proofs", d.proofs.length)}${stat("Miners", miners)}${stat("Total work", compact(work.toString()))}</section>
       <div class="mt">${panel("Proofs", proofTable(d.proofs))}</div>`;
   }
@@ -336,7 +407,7 @@
   async function lotPage(id) {
     const l = await api(`lots/${encodeURIComponent(id)}`);
     const kind = (h) => (h.from !== undefined ? (h.from === E.ZeroAddress ? "Minted" : h.to === E.ZeroAddress ? "Burned" : "Transfer") : h.entitlementStart !== undefined ? "Issued" : "Redeemed");
-    return `${head(`Lot #${esc(l.id)}`, "", l.redeemed ? '<span class="tag">Redeemed</span>' : '<span class="tag live">Backed</span>')}
+    return `${head(`Lot #${esc(l.id)}`, "", l.redeemed ? '<span class="tag">Redeemed</span>' : '<span class="tag live">Backed</span>', "Mining lot")}
       <div class="cols wide-left"><div class="stack">
         ${panel("Details", `<div class="panel-b"><dl class="kv">
           <dt>Value</dt><dd>${tok(l.lotSize)} ${sym()}</dd>
@@ -431,18 +502,18 @@
 
   async function trade(tab = "proof") {
     if (!st.cfg.contracts.ProofMarket && !st.cfg.contracts.LotMarket) {
-      return `${head("Trade")}<div class="panel center"><h1 style="font-size:18px">Marketplace not deployed</h1><p>The order book and lot market open with the launch contracts.</p><a class="btn" href="#/">Overview</a></div>`;
+      return `${head("Trade", "", "", "Marketplace")}<div class="panel center"><h1 style="font-size:18px">Marketplace not deployed</h1><p>The order book and lot market open with the launch contracts.</p><a class="btn" href="#/">Overview</a></div>`;
     }
     await loadMarket();
     const quotes = Object.values(st.cfg.quotes || {});
     if (!st.ticket.quote || !quotes.includes(st.ticket.quote)) st.ticket.quote = quotes[0];
     const tabs = `<div class="tabs"><a href="#/trade" class="${tab === "proof" ? "on" : ""}">${sym()}</a><a href="#/trade/lots" class="${tab === "lots" ? "on" : ""}">Mining lots</a></div>`;
     const right = `<div class="inline">${quotes.length > 1 ? `<div class="input compact"><select data-ticket="quote">${quoteOpts(st.ticket.quote)}</select></div>` : ""}</div>`;
-    if (tab === "lots") return head("Trade", "", right) + tabs + (await lotsMarket());
+    if (tab === "lots") return head("Trade", "Peer-to-peer. Every order settles on-chain.", right, "Marketplace") + tabs + (await lotsMarket());
     const mine = st.market.orders.filter((o) => isMe(o.maker));
     const trades = st.market.trades.slice(0, 30);
     const modeSeg = `<div class="seg">${["market", "limit"].map((v) => `<button type="button" data-ticket="mode" data-v="${v}" class="${st.ticket.mode === v ? "on" : ""}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("")}</div>`;
-    return `${head("Trade", "", right)}${tabs}
+    return `${head("Trade", "Peer-to-peer. Every order settles on-chain.", right, "Marketplace")}${tabs}
       <div class="cols wide-left">
         <div class="stack">
           ${panel(`${sym()} / ${quoteSym(st.ticket.quote)}`, bookHtml(st.ticket.quote), `<span class="more">Fee ${(Number(st.cfg.takerFeeBps) / 100).toFixed(2)}% taker</span>`)}
@@ -499,6 +570,7 @@
 
   // ------------------------------------------------------------------------------------------- portfolio
   async function portfolio() {
+    if (!st.account && walletSettling()) return '<div class="skeleton"></div>';
     if (!st.account) {
       return `<div class="panel center"><h1>Portfolio</h1><p>Claim rewards, manage lots and track your orders.</p><button class="btn primary" data-act="connect">Connect wallet</button></div>`;
     }
@@ -507,7 +579,7 @@
     const hasLots = !!st.cfg.contracts.MiningLots;
     const [m, cl, owned] = await Promise.all([api(`miners/${a}`), api(`claimable/${a}`), hasLots ? api(`lots?owner=${a}`) : Promise.resolve({ lots: [] })]);
     const claimTotal = cl.claimable.reduce((x, c) => x + BigInt(c.estimated), 0n);
-    let h = head("Portfolio", `<span class="mono">${esc(a)}</span> ${copyBtn(a)}`, `<a class="btn sm ghost" href="#/miner/${esc(a)}">Activity</a>`);
+    let h = head("Portfolio", `<span class="mono">${esc(a)}</span> ${copyBtn(a)}`, `<a class="btn sm ghost" href="#/miner/${esc(a)}">Activity</a>`, "Account");
     h += `<section class="panel statline">${stat("Balance", `${tok(m.proofBalance, 2)} <span class="faint">${s}</span>`)}
       ${stat("Claimable", `${tok(claimTotal, 2)} <span class="faint">${s}</span>`, `${cl.claimable.length} epoch${cl.claimable.length === 1 ? "" : "s"}`)}
       ${hasLots ? stat("Entitlement", `${tok(m.lots.entitlement, 2)} <span class="faint">${s}</span>`, "not yet in lots") + stat("Lots", owned.lots.length, `${tok(BigInt(st.cfg.lotSize) * BigInt(owned.lots.length), 2)} ${s}`) : ""}</section>`;
@@ -550,7 +622,7 @@
     const c = st.cfg;
     const rpc = { 56: "https://bsc-dataseed.bnbchain.org", 97: "https://data-seed-prebsc-1-s1.bnbchain.org:8545" }[c.chainId] || "http://127.0.0.1:8545";
     const code = (txt) => `<pre class="code">${txt}${copyBtn(txt.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"'))}</pre>`;
-    return `${head(`Mine ${sym()}`, "Autolykos v2 · GPU · every proof verified on-chain")}
+    return `${head(`Mine ${sym()}`, "Autolykos v2 on your GPU. Every proof is verified on-chain.", "", "Get started")}
       ${c.notice ? `<div class="panel panel-b mt" style="margin:-4px 0 16px;color:var(--warn);font-size:13px">${esc(c.notice)} Mining this deployment costs gas and earns no reward of value.</div>` : ""}
       <div class="cols wide-left">
         ${panel("Setup", `<div class="panel-b steps">
@@ -580,7 +652,7 @@ python -m proofminer --backend auto mine \\
           ${panel("Estimate", `<form data-form="profit" class="panel-b">
             <div class="grid2">${field("Hashrate", inp("hashrate_mhs", 'inputmode="decimal" value="45"', "MH/s"))}${field("Power", inp("power_w", 'inputmode="decimal" value="110"', "W"))}</div>
             <div class="grid2">${field("Electricity", inp("kwh_usd", 'inputmode="decimal" value="0.10"', "$/kWh"))}${field(`${sym()} price`, inp("proof_usd", 'inputmode="decimal" value="0"', "$"))}</div>
-            <input type="hidden" name="bnb_usd" value="600">
+            <div class="grid2">${field("BNB price", inp("bnb_usd", 'inputmode="decimal" value="600"', "$"))}${field("Proofs per epoch", inp("submissions_per_epoch", 'inputmode="decimal" value="4"', "tx"), '<span class="faint">fewer = less gas</span>')}</div>
             <div class="summary" id="profit"></div><button class="btn block">Estimate</button></form>`)}
           ${panel("Assistant", `<form data-form="assist" class="panel-b"><div class="inline"><div class="input" style="flex:1"><input name="question" placeholder="Ask about your setup or an error" autocomplete="off"></div><button class="btn">Ask</button></div><div id="assist"></div></form>`)}
         </div>
@@ -691,9 +763,13 @@ python -m proofminer --backend auto mine \\
       const p = await api(`profitability?${new URLSearchParams(new FormData(f))}`);
       const usd = (v) => `${v < 0 ? "−" : ""}$${Math.abs(Number(v)).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
       $("#profit").innerHTML = `<div><span>Network share</span><b>${(p.share_of_network * 100).toFixed(3)}%</b></div>
-        <div><span>${sym()} / day</span><b>${Number(p.proof_per_day).toLocaleString("en-US", { maximumFractionDigits: 4 })}</b></div>
-        <div><span>Power + gas / day</span><b>${usd(p.electricity_usd_per_day + p.gas_usd_per_day)}</b></div>
-        <div><span>Profit / day</span><b class="${p.profit_usd_per_day >= 0 ? "up" : "down"}">${usd(p.profit_usd_per_day)}</b></div>`;
+        <div><span>${sym()} / day${p.mining_fee_bps ? ` (after ${p.mining_fee_bps / 100}% fee)` : ""}</span><b>${Number(p.proof_per_day).toLocaleString("en-US", { maximumFractionDigits: 4 })}</b></div>
+        <div><span>Electricity / day</span><b>${usd(p.electricity_usd_per_day)}</b></div>
+        <div><span>Gas / day</span><b>${usd(p.gas_usd_per_day)}</b></div>
+        <div><span>Break-even ${sym()} price</span><b>${p.break_even_proof_usd ? `$${Number(p.break_even_proof_usd).toPrecision(2)}` : "—"}</b></div>
+        <div><span>Profit / day</span><b class="${p.profit_usd_per_day >= 0 ? "up" : "down"}">${usd(p.profit_usd_per_day)}</b></div>
+        ${!p.network_hashrate ? `<div class="muted" style="display:block">No one else is mining yet, so you would get the whole reward. Your share falls as other miners join.</div>` : ""}
+        ${!Number(f.proof_usd.value) ? `<div class="muted" style="display:block">${sym()} has no market price yet. Enter a price to see revenue.</div>` : ""}`;
       return "stay";
     },
     async assist(f) {
@@ -721,6 +797,11 @@ python -m proofminer --backend auto mine \\
       const p = a.getAttribute("href").replace(/^#\/?/, "");
       a.classList.toggle("on", p === top || (top === "epoch" && p === "explorer") || (top === "miner" && p === "explorer") || (top === "lot" && p === "explorer"));
     });
+    // Account-dependent pages wait for the wallet's automatic reconnect instead of flashing a disconnected state.
+    if ((top === "portfolio" || top === "trade") && walletSettling()) {
+      if (my === seq) view.innerHTML = '<div class="skeleton"></div>';
+      return;
+    }
     const hit = routes.find(([re]) => re.test(path));
     try {
       const html = hit ? await hit[1](...path.match(hit[0]).slice(1).filter((x) => x !== undefined)) : `<div class="panel center"><h1>Not found</h1><p>That page does not exist.</p><a class="btn" href="#/">Overview</a></div>`;
@@ -732,6 +813,12 @@ python -m proofminer --backend auto mine \\
 
   function tick() {
     const now = chainNow();
+    $$("[data-clock]").forEach((el) => {
+      const left = Math.max(0, Math.floor(Number(el.dataset.clock) - now));
+      const parts = [Math.floor(left / 3600), Math.floor((left % 3600) / 60), left % 60];
+      el.querySelectorAll("[data-u]").forEach((n) => { n.textContent = String(parts[Number(n.dataset.u)]).padStart(2, "0"); });
+      if (left <= 0 && location.hash.replace(/^#\/?/, "") === "" && !tick.pending) { tick.pending = true; setTimeout(() => { tick.pending = false; render(); }, 4000); }
+    });
     $$("[data-until]").forEach((el) => {
       const left = Number(el.dataset.until) - now;
       el.textContent = mmss(left);
@@ -818,18 +905,7 @@ python -m proofminer --backend auto mine \\
     const name = f.dataset.form;
     if (forms[name]) runGuarded(f.querySelector("button:not([type=button])"), () => forms[name](f));
   });
-  $("#connect").addEventListener("click", connect);
   window.addEventListener("hashchange", () => { st.sendLot = null; render(); window.scrollTo(0, 0); });
-  if (window.ethereum?.on) {
-    window.ethereum.on("accountsChanged", async (accs) => {
-      st.account = accs[0] ? E.getAddress(accs[0]) : null;
-      st.signer = st.account ? await new E.BrowserProvider(window.ethereum, "any").getSigner(st.account).catch(() => null) : null;
-      paintConnect();
-      render();
-    });
-    window.ethereum.on("chainChanged", () => render());
-  }
-
   (async () => {
     try {
       st.cfg = await api("config");
@@ -838,17 +914,6 @@ python -m proofminer --backend auto mine \\
       view.innerHTML = `<div class="panel center"><h1>API unavailable</h1><p>${esc(e.message)}</p></div>`;
       return;
     }
-    if (window.ethereum) {
-      try { // silent reconnect: eth_accounts never prompts
-        const accs = await window.ethereum.request({ method: "eth_accounts" });
-        if (accs && accs.length) {
-          st.provider = new E.BrowserProvider(window.ethereum, "any");
-          st.signer = await st.provider.getSigner(accs[0]);
-          st.account = E.getAddress(accs[0]);
-        }
-      } catch { /* stay disconnected */ }
-    }
-    paintConnect();
     render();
     refreshChip();
     setInterval(tick, 1000);

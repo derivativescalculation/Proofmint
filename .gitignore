@@ -19,3 +19,7 @@ deployments/stability/
 pool-data/
 proofmint-index.db
 *.db
+
+# wallet modal build
+wallet/node_modules/
+wallet/test/dev-wallet.js
