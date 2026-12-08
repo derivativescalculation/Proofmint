@@ -16,3 +16,4 @@ secrets/
 # isolated CUDA environment
 .venv-cuda/
 deployments/stability/
+pool-data/

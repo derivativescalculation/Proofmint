@@ -439,6 +439,20 @@ def cmd_lots(args) -> None:
         f"{sym} balance {Web3.from_wei(st['proofBalance'], 'ether')}")
 
 
+def cmd_pool(args) -> None:
+    from .pool_client import PoolConnection, mine_pool
+
+    dev = pick_device(args)
+    conn = PoolConnection(args.url, args.payout, args.worker, log=log)
+    log(f"connected to pool {args.url} as worker {conn.worker_id} ({args.worker}), payout {args.payout}")
+    require_memory(args, dev, conn.job["table_size"])
+    engine = open_engine(args, dev, conn.job["table_size"])
+    try:
+        mine_pool(engine, conn, args.duration, log=log, status_every=args.status_every)
+    finally:
+        engine.destroy()
+
+
 def main() -> None:
     p = argparse.ArgumentParser(prog="proofminer", description="ProofMint GPU miner (prototype)")
     p.add_argument("--device", type=int, default=0)
@@ -464,6 +478,14 @@ def main() -> None:
     b.add_argument("--table-size", type=int, default=1 << 26)
     b.add_argument("--seconds", type=float, default=20)
     b.set_defaults(fn=cmd_bench)
+
+    pp = sp.add_parser("pool", help="mine for a ProofMint pool")
+    pp.add_argument("--url", required=True, help="host:port")
+    pp.add_argument("--payout", required=True, help="your payout address")
+    pp.add_argument("--worker", default="rig")
+    pp.add_argument("--duration", type=float, default=0)
+    pp.add_argument("--status-every", type=float, default=30)
+    pp.set_defaults(fn=cmd_pool)
 
     lp = sp.add_parser("lots", help="mining lots: status | issue | withdraw | redeem (owner actions)")
     lp.add_argument("action", choices=["status", "issue", "withdraw", "redeem"])
