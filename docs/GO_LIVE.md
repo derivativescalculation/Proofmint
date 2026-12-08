@@ -30,7 +30,7 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 | # | Item | Owner | Status |
 |---|---|---|---|
 | B1 | OpenCL miner (default), CUDA backend, multi-device, pre-flight, telemetry | Dev | ✅ |
-| B2 | CUDA 24-hour stability run (`deployments/stability/`) | Dev | 🔄 run 2 finishes ~08:57, 2026-12-09 (run 1 interrupted at 2 h 01 m: the local anvil chain exited; 254 accepted, 0 rejected before that) |
+| B2 | CUDA 24-hour stability run (`deployments/stability/`) | Dev | 🔄 run 3 finishes ~09:05, 2026-12-09. Runs 1 (2 h 01 m, 254 accepted, 0 rejected) and 2 (6 min, 14 accepted, 0 rejected) were interrupted when the local anvil chain exited; the chain now runs as an independent process with state snapshots |
 | B3 | Pool server and client, Merkle payouts (local tests) | Dev | ✅ |
 | B4 | GPU pool run (real GPU workers against the pool server) | Dev | ⬜ (after B2 frees the GPU) |
 | B5 | Indexer + public API + analytics/anomaly detection: test and commit | Dev | ✅ (10 integration tests against real chain activity) |

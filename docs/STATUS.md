@@ -36,7 +36,7 @@ Still owed before mainnet: external audit.
 | Component | Status |
 |---|---|
 | OpenCL backend (default, any vendor) | Implemented. 47.1–47.2 MH/s on a GTX 1660 SUPER (measured) |
-| CUDA backend (NVIDIA, NVRTC) | Implemented and bit-exact with OpenCL. 39.38 MH/s (measured; slower than OpenCL, so not the default). 24-hour stability run: run 1 was interrupted after 2 h 01 m when the local test chain (anvil) exited (254 proofs accepted, 0 rejected until then; the miner kept running and retried); run 2 in progress |
+| CUDA backend (NVIDIA, NVRTC) | Implemented and bit-exact with OpenCL. 39.38 MH/s (measured; slower than OpenCL, so not the default). 24-hour stability run: runs 1 and 2 were interrupted when the local test chain (anvil) exited (2 h 01 m with 254 proofs accepted, and 6 min with 14 accepted; 0 rejected before each outage; the miner kept running and retried); run 3 in progress |
 | Multi-device (`--devices`) | Implemented. Tested with two workers on one GPU; **untested on two or more physical GPUs** |
 | Memory pre-flight, telemetry, finalized-block job reads, background job refresh | Implemented, exercised on BSC mainnet (tPROOF) |
 | Solo mining, claims, lots commands (`lots status/issue/withdraw/redeem`) | Implemented; lots commands tested against anvil |
