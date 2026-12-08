@@ -395,14 +395,48 @@ def cmd_claim(args) -> None:
         if not epochs:
             log(f"{who}: nothing to claim yet")
             continue
-        before = chain.balance(who)
+        before = chain.lots.functions.credited(who).call() if chain.lots else chain.balance(who)
         rcpt = chain.claim_many(epochs, who)
-        gained = chain.balance(who) - before
+        gained = (chain.lots.functions.credited(who).call() if chain.lots else chain.balance(who)) - before
         plog.write(kind="claim", account=who, epochs=epochs, amount=str(gained), tx=_tx(rcpt),
                    block=rcpt["blockNumber"], gasUsed=rcpt["gasUsed"], status=rcpt["status"])
         sym = chain.token.functions.symbol().call()
+        if chain.lots:
+            sym += " entitlement credited to MiningLots (use `lots issue` or `lots withdraw`)"
         log(f"{who}: claimed epochs {epochs}: +{Web3.from_wei(gained, 'ether')} {sym} "
             f"(balance {Web3.from_wei(chain.balance(who), 'ether')}, gas {rcpt['gasUsed']:,}, tx {_tx(rcpt)})")
+
+
+def cmd_lots(args) -> None:
+    from .chain import Chain
+
+    key = load_key(args.key_env) if args.action != "status" else None
+    if args.action != "status" and not key:
+        sys.exit(f"set {args.key_env} (environment or .env) to the beneficiary account's own key")
+    chain = Chain(args.rpc, args.contract, key)
+    del key
+    if chain.lots is None:
+        sys.exit("this deployment has mining lots disabled (lotSize 0): claims mint PROOF directly")
+    sym = chain.token.functions.symbol().call()
+    who = Web3.to_checksum_address(args.account) if args.account else chain.account.address
+    if args.action == "status":
+        st = chain.lots_status(who)
+        L = st["lotSize"]
+        log(f"{who}: lot size {Web3.from_wei(L, 'ether')} {sym} | entitlement not yet used {Web3.from_wei(st['progress'], 'ether')} "
+            f"{sym} ({st['progress'] // L} whole lots issuable) | lots held {st['lotsHeld']} | credited total "
+            f"{Web3.from_wei(st['credited'], 'ether')} | {sym} balance {Web3.from_wei(st['proofBalance'], 'ether')}")
+        return
+    if args.action == "issue":
+        rc = chain.issue_lots(args.max)
+    elif args.action == "withdraw":
+        amount = chain.lots.functions.progress(who).call() if args.amount == "all" else Web3.to_wei(args.amount, "ether")
+        rc = chain.withdraw_entitlement(amount, Web3.to_checksum_address(args.to) if args.to else who)
+    else:
+        rc = chain.redeem_lots([int(x) for x in args.ids])
+    log(f"lots {args.action}: status {rc['status']}, gas {rc['gasUsed']:,}, tx {_tx(rc)}")
+    st = chain.lots_status(who)
+    log(f"now: entitlement {Web3.from_wei(st['progress'], 'ether')} {sym}, lots held {st['lotsHeld']}, "
+        f"{sym} balance {Web3.from_wei(st['proofBalance'], 'ether')}")
 
 
 def main() -> None:
@@ -430,6 +464,18 @@ def main() -> None:
     b.add_argument("--table-size", type=int, default=1 << 26)
     b.add_argument("--seconds", type=float, default=20)
     b.set_defaults(fn=cmd_bench)
+
+    lp = sp.add_parser("lots", help="mining lots: status | issue | withdraw | redeem (owner actions)")
+    lp.add_argument("action", choices=["status", "issue", "withdraw", "redeem"])
+    lp.add_argument("ids", nargs="*", help="lot ids (redeem)")
+    lp.add_argument("--rpc", required=True)
+    lp.add_argument("--contract", required=True)
+    lp.add_argument("--account", help="account to show (status); defaults to the key's address")
+    lp.add_argument("--key-env", default="PROOFMINT_ACCOUNT_KEY", help="env var with the beneficiary's own key")
+    lp.add_argument("--max", type=int, default=50, help="issue: at most this many lots")
+    lp.add_argument("--amount", default="all", help="withdraw: PROOF amount or 'all'")
+    lp.add_argument("--to", help="withdraw: recipient (defaults to the account)")
+    lp.set_defaults(fn=cmd_lots)
 
     for name, fn in (("mine", cmd_mine), ("claim", cmd_claim)):
         c = sp.add_parser(name)

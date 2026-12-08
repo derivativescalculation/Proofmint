@@ -41,6 +41,9 @@ class Chain:
         self.mining = self.w3.eth.contract(self.address, abi=json.loads((ABI_DIR / "ProofMining.json").read_text()))
         token = self.mining.functions.token().call()
         self.token = self.w3.eth.contract(token, abi=json.loads((ABI_DIR / "ProofToken.json").read_text()))
+        lots_addr = self.mining.functions.lots().call() if any(x.get("name") == "lots" for x in self.mining.abi) else None
+        self.lots = (self.w3.eth.contract(lots_addr, abi=json.loads((ABI_DIR / "MiningLots.json").read_text()))
+                     if lots_addr and int(lots_addr, 16) != 0 else None)
         self.chain_id = self.w3.eth.chain_id
         # On BSC (56 mainnet, 97 testnet) jobs are read at the fast-finality "finalized" tag, so a
         # challenge we mine against can't be reorganized away.
@@ -177,6 +180,22 @@ class Chain:
 
     def submit(self, epoch: int, beneficiary: str, tip_bps: int, nonce: int, difficulty: int) -> dict:
         return self._send(self.mining.functions.submit(epoch, beneficiary, tip_bps, nonce, difficulty), SUBMIT_GAS)
+
+    # -- mining lots (owner actions; sign with the beneficiary's own key) ---------------------------
+    def lots_status(self, account: str) -> dict:
+        f = self.lots.functions
+        return {"lotSize": f.lotSize().call(), "progress": f.progress(account).call(), "credited": f.credited(account).call(),
+                "consumed": f.consumed(account).call(), "lotsHeld": f.balanceOf(account).call(),
+                "proofBalance": self.balance(account)}
+
+    def issue_lots(self, max_lots: int) -> dict:
+        return self._send(self.lots.functions.issueLots(max_lots), 80_000 + 110_000 * min(max_lots, 200))
+
+    def withdraw_entitlement(self, amount: int, to: str) -> dict:
+        return self._send(self.lots.functions.withdraw(amount, to), 120_000)
+
+    def redeem_lots(self, ids: list[int]) -> dict:
+        return self._send(self.lots.functions.redeemMany(ids), 60_000 + 70_000 * len(ids))
 
     def claim_many(self, epochs: list[int], account: str) -> dict:
         return self._send(self.mining.functions.claimMany(epochs, account), 120_000 + 60_000 * len(epochs))
