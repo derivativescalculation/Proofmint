@@ -1,5 +1,9 @@
 # Hosting on Railway
 
+**Live preview:** https://proofmint-web-production.up.railway.app. It runs Railway project `proofmint`, service
+`proofmint-web`, and shows the BNB Chain mainnet *test* deployment (tPROOF, `deployments/56-preview-system.json`).
+It moves to the launch contracts after the audit by changing `PROOFMINT_SYSTEM_FILE` and redeploying.
+
 ProofMint's public site runs on [Railway](https://railway.com). One service serves the web app, the
 public API and the indexer from a single container. The service only reads the chain: it never holds a
 private key.
@@ -14,6 +18,14 @@ The repository root holds the files Railway uses:
 - `Dockerfile` builds the image (`python:3.12-slim`, non-root user, `indexer/requirements.txt`).
 - `railway.json` sets the Dockerfile builder, the start command, a health check on `/api/config` and the restart policy.
 - `.dockerignore` keeps `.env`, keys, contracts, tests and local databases out of the image.
+
+The preview runs with:
+`PROOFMINT_RPC=https://bsc-dataseed.bnbchain.org`, `PROOFMINT_LOGS_RPC=https://bsc-rpc.publicnode.com`,
+`PROOFMINT_STEP=5000`, `PROOFMINT_SYSTEM_FILE=deployments/56-preview-system.json`, `PROOFMINT_DB=/data/proofmint-index.db`,
+`RAILWAY_RUN_UID=0`, and a volume at `/data`.
+
+On Windows, set variables containing `/` paths from PowerShell or the dashboard. Git Bash rewrites `/data/...` into a
+Windows path.
 
 ## 1. Create the service
 
@@ -33,7 +45,7 @@ Set these in the service's Variables tab, or with `railway variables --set KEY=V
 | Variable | Required | Value |
 |---|---|---|
 | `PROOFMINT_RPC` | yes | BSC JSON-RPC for reads. A paid provider is recommended. |
-| `PROOFMINT_LOGS_RPC` | mainnet: yes | Comma-separated endpoints that serve `eth_getLogs`. Public BSC seed nodes do not. |
+| `PROOFMINT_LOGS_RPC` | mainnet: yes | Comma-separated endpoints that serve `eth_getLogs`. Public BSC seed nodes do not. As of 2026-12-08 `https://bsc-rpc.publicnode.com` serves up to 10,000 blocks per query (with `PROOFMINT_STEP=5000`, the tPROOF history indexes in under 2 minutes). 1rpc (50 blocks) and Tatum (100 blocks) are too slow for history. A paid provider is still recommended for launch. |
 | `PROOFMINT_SYSTEM_FILE` | one of these two | Deployment record in the image, e.g. `deployments/56-system.json` |
 | `PROOFMINT_SYSTEM_JSON` | | The same record as inline JSON |
 | `PROOFMINT_DB` | yes | `/data/proofmint-index.db` (on the volume) |

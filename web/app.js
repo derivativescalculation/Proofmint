@@ -267,7 +267,11 @@
     if (alerts.length) {
       h += `<div class="mt">${panel("Monitoring", table(["Signal", "Epoch", "Detail"], alerts.map(({ type, epoch, ...r }) =>
         [`<span class="tag warn">${esc(String(type).replace(/_/g, " "))}</span>`, esc(epoch ?? "—"),
-         `<span class="muted">${esc(Object.entries(r).filter(([k]) => k !== "note").map(([k, v]) => `${k.replace(/_/g, " ")} ${typeof v === "number" && v < 1 ? (v * 100).toFixed(1) + "%" : v}`).join(" · "))}</span>`])))}</div>`;
+         `<span class="muted">${Object.entries(r).filter(([k]) => !["note", "tx", "lived_blocks"].includes(k)).map(([k, v]) => {
+            const val = /hashrate|median/.test(k) ? hs(v).replace(/<[^>]+>/g, "") : k === "share" ? `${(v * 100).toFixed(1)}%`
+              : /^0x[0-9a-fA-F]{40}$/.test(String(v)) ? short(v) : typeof v === "number" ? compact(v) : v;
+            return `${esc(k.replace(/_/g, " "))} ${esc(val)}`;
+          }).join(" · ")}</span>`])))}</div>`;
     }
     h += `<details class="more-info"><summary>Contracts ↓</summary>${panel(null, table(["Contract", "Address"], Object.entries(st.cfg.contracts).map(([k, a]) =>
       [esc(k), `<span class="mono">${esc(a)}</span> ${copyBtn(a)}${explorerBase() ? ` <a class="icon-btn" href="${explorerBase()}/address/${esc(a)}" target="_blank" rel="noopener">${ICON.ext}</a>` : ""}`])))}</details>`;

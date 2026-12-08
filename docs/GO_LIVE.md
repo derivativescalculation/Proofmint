@@ -68,7 +68,7 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 |---|---|---|---|
 | E1 | Treasury owner: a multisig (e.g. Safe) address for marketplace fees | **Owner** | ⬜ |
 | E2 | Launch deployer: fresh hardware-wallet or Safe-controlled key (not the `.env` test key), funded with ~0.02 BNB | **Owner** | ⬜ |
-| E3 | Hosting on **Railway** (decided): one service runs indexer + API + web (`Dockerfile`, `railway.json`, docs/DEPLOY_RAILWAY.md); domain; production RPC with log access (paid provider) | **Owner** (Railway project, domain, RPC) / Dev (setup) | 🔄 container ready and tested locally |
+| E3 | Hosting on **Railway** (decided): one service runs indexer + API + web (`Dockerfile`, `railway.json`, docs/DEPLOY_RAILWAY.md); domain; production RPC with log access (paid provider) | **Owner** (domain, paid RPC) / Dev | 🔄 live preview on Railway (https://proofmint-web-production.up.railway.app, tPROOF test deployment); custom domain and paid RPC pending |
 | E4 | Official pool: server host, operator key, PoolPayout deployment, fee (1%) confirmation | **Owner** / Dev | ⬜ |
 | E5 | `ANTHROPIC_API_KEY` and spending limit for the assistant (optional; rule-based fallback otherwise) | **Owner** | ⬜ |
 | E6 | Source verification on BscScan (API key) / Sourcify for every contract | Dev (needs E3 key) | ⬜ |

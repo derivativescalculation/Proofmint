@@ -29,7 +29,7 @@ GPU proof-of-work mining for **$PROOF**, verified and settled entirely on BNB Sm
 | Independent auditor (proofs, challenges, claims, lots, supply) | Implemented; mutation-tested |
 | Indexer, public API, AI mining assistant | Implemented; integration-tested against real chain activity |
 | Web app (`web/`): network, explorer, PROOF order book, lot market, portfolio (claims, lots), mining guide | Implemented; browser end-to-end test (headless Chrome, every action checked on-chain) |
-| Hosting: one container (indexer + API + web) for Railway | Implemented ([docs/DEPLOY_RAILWAY.md](docs/DEPLOY_RAILWAY.md)); not yet deployed |
+| Hosting: one container (indexer + API + web) on Railway | Live preview: https://proofmint-web-production.up.railway.app (BNB Chain mainnet *test* deployment, tPROOF, no value) |
 
 ## Planned launch parameters
 
