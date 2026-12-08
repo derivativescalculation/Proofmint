@@ -105,3 +105,9 @@ rehearsal on a BSC mainnet fork (`tools/launch_rehearsal.py`, `deployments/56-la
 The site states plainly that the contracts are unaudited. The treasury owner and the deployer are the
 same hot wallet, at the owner's request (a Safe was recommended). An external audit remains open as D1.
 
+## D-019 · No team-funded gas; no official pool (2026-12-08)
+Owner decision. The project does not pay gas for miners. Solo miners pay the BNB gas for their own proofs
+(about 1.1M gas each). They can lower the cost by submitting fewer, higher-difficulty proofs
+(`--submissions-per-epoch`). Pools and relayers are permissionless: anyone may run `pool/` with `PoolPayout`,
+or submit proofs for miners in exchange for a tip (`tipBps`), funding gas from their own fee.
+
