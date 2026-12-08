@@ -31,7 +31,9 @@ contract ProofMiningSecurityTest is Test {
             halvingInterval: 1000,
             minDifficultyFloor: 1,
             targetSubmissions: uint64(TARGET),
-                startTime: 0
+                startTime: 0,
+                tokenName: "ProofMint",
+                tokenSymbol: "PROOF"
         });
     }
 
@@ -309,6 +311,32 @@ contract ProofMiningSecurityTest is Test {
         assertEq(mining.minDifficultyFloor(), c.minDifficultyFloor);
         assertEq(mining.targetSubmissions(), c.targetSubmissions);
         assertEq(token.minter(), address(mining));
+    }
+
+    /// Test deployments get a distinct token identity, including the EIP-712 permit domain.
+    function test_Q9_tokenIdentityIsConfigurable() public {
+        assertEq(token.name(), "ProofMint");
+        assertEq(token.symbol(), "PROOF");
+        ProofMining.Config memory c = _config();
+        c.tokenName = "ProofMint Test";
+        c.tokenSymbol = "tPROOF";
+        ProofToken t = new ProofMining(c).token();
+        assertEq(t.name(), "ProofMint Test");
+        assertEq(t.symbol(), "tPROOF");
+        (, string memory domainName,,,,,) = t.eip712Domain();
+        assertEq(domainName, "ProofMint Test");
+        assertTrue(t.DOMAIN_SEPARATOR() != token.DOMAIN_SEPARATOR());
+    }
+
+    function test_Q9_emptyTokenIdentityRejected() public {
+        ProofMining.Config memory c = _config();
+        c.tokenName = "";
+        vm.expectRevert(ProofMining.InvalidConfig.selector);
+        new ProofMining(c);
+        c = _config();
+        c.tokenSymbol = "";
+        vm.expectRevert(ProofMining.InvalidConfig.selector);
+        new ProofMining(c);
     }
 
     /// FINDING F-3: Autolykos v2 defines N and h as 31-bit (Java Int) values; larger inputs are

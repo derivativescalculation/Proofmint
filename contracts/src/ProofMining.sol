@@ -31,6 +31,8 @@ contract ProofMining {
         uint256 minDifficultyFloor; // lowest allowed per-solution difficulty
         uint64 targetSubmissions; // solutions per epoch the minimum difficulty steers toward
         uint64 startTime; // unix time mining starts (0 = at deployment); epoch 0 begins here
+        string tokenName; // "ProofMint" for $PROOF; test deployments use a distinct name
+        string tokenSymbol; // "PROOF" for $PROOF; test deployments use a distinct symbol
     }
 
     struct EpochState {
@@ -106,6 +108,7 @@ contract ProofMining {
             c.epochLength == 0 || c.halvingInterval == 0 || c.targetSubmissions == 0 || c.minDifficultyFloor == 0
                 || c.minDifficultyFloor > MAX_DIFFICULTY || c.initialEpochReward == 0 || c.tableSize < MIN_TABLE_SIZE
                 || c.tableSize > MAX_TABLE_SIZE || (c.startTime != 0 && c.startTime < block.timestamp)
+                || bytes(c.tokenName).length == 0 || bytes(c.tokenSymbol).length == 0
         ) revert InvalidConfig();
 
         genesis = c.startTime == 0 ? block.timestamp : c.startTime;
@@ -118,7 +121,7 @@ contract ProofMining {
         targetSubmissions = c.targetSubmissions;
 
         // Sum over all epochs of (R >> (e / H)) is at most 2 * R * H, so the cap can never block a claim.
-        token = new ProofToken(2 * c.initialEpochReward * c.halvingInterval);
+        token = new ProofToken(c.tokenName, c.tokenSymbol, 2 * c.initialEpochReward * c.halvingInterval);
     }
 
     // ----------------------------------------------------------------------------------------

@@ -1,0 +1,72 @@
+=== phase submissions-per-epoch=4 ===
+03:32:43 ProofMint miner | NVIDIA GeForce GTX 1660 SUPER | chain 56 | contract 0x855f664A67115cdC8fda812ee9938EB81DeECA97 | job tag 'finalized'
+03:32:43 beneficiaries 0xdadc20E249c8b0FA909e92f2D1bb450bf1171CFd, 0xe7a8D2441bD3EECD58002907623528bE4a58AD9a | submitter 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 | N=67,108,864 | epoch 300s + grace 90s
+03:32:43 mining starts at 03:33:48 (in 10s); waiting
+03:32:53 memory pre-flight: table 2.00 GiB
+03:32:53   host RAM available 2.77 GiB of 15.86 GiB; commit available 7.27 GiB of 38.69 GiB
+03:32:53   GPU VRAM free 5.28 GiB of 6.00 GiB
+03:32:53   result: OK
+03:32:54   RPC error while refreshing the job (Could not decode contract function call to started() with return data: b'', output_types: ['bool']); continuing on the current job
+03:32:57   RPC error while refreshing the job (Could not decode contract function call to started() with return data: b'', output_types: ['bool']); continuing on the current job
+03:32:59   RPC error while refreshing the job (Could not decode contract function call to started() with return data: b'', output_types: ['bool']); continuing on the current job
+03:33:02   RPC error while refreshing the job (Could not decode contract function call to started() with return data: b'', output_types: ['bool']); continuing on the current job
+03:33:04   RPC error while refreshing the job (Could not decode contract function call to started() with return data: b'', output_types: ['bool']); continuing on the current job
+03:33:07   RPC error while refreshing the job (Could not decode contract function call to started() with return data: b'', output_types: ['bool']); continuing on the current job
+03:33:09   RPC error while refreshing the job (Could not decode contract function call to started() with return data: b'', output_types: ['bool']); continuing on the current job
+03:33:12   RPC error while refreshing the job (Could not decode contract function call to started() with return data: b'', output_types: ['bool']); continuing on the current job
+03:33:14   RPC error while refreshing the job (Could not decode contract function call to started() with return data: b'', output_types: ['bool']); continuing on the current job
+03:33:17   RPC error while refreshing the job (Could not decode contract function call to started() with return data: b'', output_types: ['bool']); continuing on the current job
+03:33:19   RPC error while refreshing the job ({'code': -32000, 'message': 'missing trie node'}); continuing on the current job
+03:33:22   RPC error while refreshing the job ({'code': -32000, 'message': 'missing trie node'}); continuing on the current job
+03:33:25   RPC error while refreshing the job ({'code': -32000, 'message': 'missing trie node'}); continuing on the current job
+03:33:28   RPC error while refreshing the job ({'code': -32000, 'message': 'missing trie node'}); continuing on the current job
+03:33:30   RPC error while refreshing the job ({'code': -32000, 'message': 'missing trie node'}); continuing on the current job
+03:33:33   RPC error while refreshing the job ({'code': -32000, 'message': 'missing trie node'}); continuing on the current job
+03:33:35   RPC error while refreshing the job (Could not decode contract function call to started() with return data: b'', output_types: ['bool']); continuing on the current job
+03:33:37   RPC error while refreshing the job (Could not decode contract function call to started() with return data: b'', output_types: ['bool']); continuing on the current job
+03:33:39 epoch 0 has started; opening it on-chain
+03:34:45 epoch 0: challenge 6df35f50e79c0c22... min difficulty 67,108,864
+03:34:49   building table: 3.63s
+03:34:49  47.34 MH/s | epoch 0 d=3,550,308,750 | found 0 accepted 0 rejected 0 stale 0 | 59C 96W fan 58% VRAM 2847/6144 MiB
+03:35:15   accepted  epoch 0 nonce 0x47b4ad95d543b442 d=3,530,547,969 -> 0xdadc20E2.. gas 1,123,733 tx 0x9b7c64f7c4746991620cff9ef31bd6bbd29211a838734ca699fa6e8ebe8191ca
+03:35:37   accepted  epoch 0 nonce 0x47b4ad961625cd68 d=3,527,356,787 -> 0xe7a8D244.. gas 1,055,321 tx 0xf456d6fb4818d6615eda7a5431c7962fa0928c6081590382b4e09a1de02d64c5
+03:35:45  47.09 MH/s | epoch 0 d=3,527,858,724 | found 2 accepted 2 rejected 0 stale 0 | 65C 97W fan 66% VRAM 2847/6144 MiB
+03:36:46  47.06 MH/s | epoch 0 d=3,534,513,807 | found 2 accepted 2 rejected 0 stale 0 | 68C 98W fan 72% VRAM 2847/6144 MiB
+03:37:46  47.10 MH/s | epoch 0 d=3,528,873,842 | found 2 accepted 2 rejected 0 stale 0 | 70C 100W fan 75% VRAM 2847/6144 MiB
+03:37:55 epoch 1 has started; opening it on-chain
+03:38:23 duration reached; waiting for queued submissions
+03:38:23 session: found 2, accepted 2, rejected 0, stale 0; submit gas min 1,055,321 / avg 1,089,527 / max 1,123,733
+=== phase submissions-per-epoch=12 ===
+03:38:25 ProofMint miner | NVIDIA GeForce GTX 1660 SUPER | chain 56 | contract 0x855f664A67115cdC8fda812ee9938EB81DeECA97 | job tag 'finalized'
+03:38:25 beneficiaries 0xdadc20E249c8b0FA909e92f2D1bb450bf1171CFd, 0xe7a8D2441bD3EECD58002907623528bE4a58AD9a | submitter 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 | N=67,108,864 | epoch 300s + grace 90s
+03:38:25 memory pre-flight: table 2.00 GiB
+03:38:25   host RAM available 3.02 GiB of 15.86 GiB; commit available 7.55 GiB of 38.69 GiB
+03:38:25   GPU VRAM free 5.28 GiB of 6.00 GiB
+03:38:25   result: OK
+03:38:25 epoch 1 has started; opening it on-chain
+03:38:26 epoch 0: challenge 6df35f50e79c0c22... min difficulty 67,108,864
+03:38:30   building table: 3.44s
+03:38:30  46.85 MH/s | epoch 0 d=1,168,148,225 | found 0 accepted 0 rejected 0 stale 0 | 72C 103W fan 78% VRAM 2847/6144 MiB
+03:38:41   accepted  epoch 0 nonce 0x783d83c17cd2805c d=1,177,558,221 -> 0xe7a8D244.. gas 1,038,221 tx 0x5642f35923ef907b0835f6ed3e74cba7c718cfd720e3838898c3bbf95d9117c4
+03:38:44   accepted  epoch 0 nonce 0x783d83c181c58f40 d=1,176,430,381 -> 0xe7a8D244.. gas 1,038,221 tx 0xfe10555f0a986d4bc5f77d7d54e6c62c82f7e672bec4cf484b777f3c4bc8b5a4
+03:39:02 epoch 1: challenge 93c1880fc22805bf... min difficulty 67,108,864
+03:39:05   building table: 3.37s
+03:39:16   accepted  epoch 1 nonce 0x783d83c1d19f4790 d=1,178,081,655 -> 0xe7a8D244.. gas 1,089,533 tx 0xe9cecbebe08971977defefafa67ff631a2d3cc6a57f406d6d846a79b333d5043
+03:39:25  47.15 MH/s | epoch 1 d=1,177,763,562 | found 3 accepted 3 rejected 0 stale 0 | 72C 103W fan 81% VRAM 2847/6144 MiB
+03:40:02   accepted  epoch 1 nonce 0x783d83c24e118ebe d=1,177,177,338 -> 0xe7a8D244.. gas 1,038,233 tx 0x959f75d5d91872054fd9a454b60324c85a454f933074bbcb4f94e3ed5b2b32b6
+03:40:22   accepted  epoch 1 nonce 0x783d83c2823d1c50 d=1,177,809,143 -> 0xdadc20E2.. gas 1,055,345 tx 0x9d7a911628c7b7e99b4a7604fb6c7fc05aa63c1dc451099e43d36d355f91045f
+03:40:26  47.08 MH/s | epoch 1 d=1,175,643,814 | found 5 accepted 5 rejected 0 stale 0 | 73C 101W fan 81% VRAM 2857/6144 MiB
+03:41:26  47.13 MH/s | epoch 1 d=1,177,125,769 | found 5 accepted 5 rejected 0 stale 0 | 74C 104W fan 81% VRAM 2847/6144 MiB
+03:41:32   accepted  epoch 1 nonce 0x783d83c33e807ac4 d=1,177,445,418 -> 0xdadc20E2.. gas 1,038,245 tx 0x2f89dd79951aaa959ef145027146ae76f4abb6a2e8a02eafaa328933014d5ce6
+03:41:35   accepted  epoch 1 nonce 0x783d83c345b98ae8 d=1,167,089,387 -> 0xdadc20E2.. gas 1,038,245 tx 0x9ada9941c7ce5ee406baf7e1bba3fd68ccc312cc2d08bf3706a723d89377e19c
+03:42:02   accepted  epoch 1 nonce 0x783d83c390364a74 d=1,175,082,800 -> 0xe7a8D244.. gas 1,038,233 tx 0x25ce788856fa08c5e32d17569eab7032cd225533038f84b2cbdf7cef1055c5a6
+03:42:26  47.11 MH/s | epoch 1 d=1,176,170,535 | found 8 accepted 8 rejected 0 stale 0 | 74C 102W fan 82% VRAM 2847/6144 MiB
+03:42:33   accepted  epoch 1 nonce 0x783d83c3e2e42d6b d=1,176,334,064 -> 0xe7a8D244.. gas 1,038,233 tx 0x8545dd4adde6bdcccbae6e13ade0b8888b34dbb55c83d017350f6628e9c1a43a
+03:42:55 epoch 2 has started; opening it on-chain
+03:43:15   accepted  epoch 1 nonce 0x783d83c451b49b04 d=1,178,742,335 -> 0xe7a8D244.. gas 1,038,233 tx 0xbae6ec16c841c7b86d19e0aaa1acc14f7d75f98a7e03e00d163b0cb19c8f8823
+03:43:26  47.13 MH/s | epoch 1 d=1,177,296,255 | found 10 accepted 10 rejected 0 stale 0 | 75C 104W fan 82% VRAM 2847/6144 MiB
+03:43:28   accepted  epoch 1 nonce 0x783d83c474afca9c d=1,177,521,409 -> 0xdadc20E2.. gas 1,038,245 tx 0x7c57380f716c2ecaf046a205d74071a0c42bfaed2a22122ff0241ea5537652ac
+03:43:30   accepted  epoch 1 nonce 0x783d83c47a9f3e6d d=1,178,424,884 -> 0xdadc20E2.. gas 1,038,245 tx 0x101ad93e521e8b2a7749e05dbb1ab0df183279deb45977ed6a0facd95c4775cd
+03:43:45   accepted  epoch 1 nonce 0x783d83c4a370aae8 d=1,175,684,552 -> 0xdadc20E2.. gas 1,038,245 tx 0x420a9b7987d68a2814325f1a9bfba8ab7bba803c17d0fd857605388313f8b9a5
+03:43:55 duration reached; waiting for queued submissions
+03:43:55 session: found 13, accepted 13, rejected 0, stale 0; submit gas min 1,038,221 / avg 1,043,498 / max 1,089,533

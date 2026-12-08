@@ -3,6 +3,16 @@
   "type": "constructor",
   "inputs": [
    {
+    "name": "name_",
+    "type": "string",
+    "internalType": "string"
+   },
+   {
+    "name": "symbol_",
+    "type": "string",
+    "internalType": "string"
+   },
+   {
     "name": "cap_",
     "type": "uint256",
     "internalType": "uint256"

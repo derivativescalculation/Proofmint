@@ -83,7 +83,9 @@ contract ProofMiningInvariantTest is Test {
                 halvingInterval: 5,
                 minDifficultyFloor: 1,
                 targetSubmissions: 1_000_000,
-                startTime: 0
+                startTime: 0,
+                tokenName: "ProofMint",
+                tokenSymbol: "PROOF"
             })
         );
         token = mining.token();

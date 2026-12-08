@@ -1,9 +1,12 @@
-"""Step 2 orchestration for BNB Smart Chain testnet (chain 97).
+"""Step 2 end-to-end orchestration on BNB Smart Chain: mainnet test run (chain 56) or testnet (chain 97).
 
-    python tools/testnet_e2e.py preflight          # all pre-deployment gates, deploys nothing
-    python tools/testnet_e2e.py deploy             # gates, then deploys deployment A (+ replay target B)
-    python tools/testnet_e2e.py replay             # withheld-proof experiment: cross-chain, cross-deployment, duplicate
-    python tools/testnet_e2e.py verify             # independent reward/balance check + gas comparison
+    python tools/testnet_e2e.py --network mainnet preflight   # all pre-deployment gates, deploys nothing
+    python tools/testnet_e2e.py --network mainnet deploy      # gates, then deployment A (+ replay target B)
+    python tools/testnet_e2e.py --network mainnet replay      # withheld proof: cross-chain, cross-deployment, duplicate
+    python tools/testnet_e2e.py --network mainnet verify      # independent reward/balance check + gas comparison
+
+On mainnet the "mainnet-test" preset deploys a worthless, clearly labelled test token
+("ProofMint Test" / tPROOF, cap 2 tPROOF). It is not the $PROOF launch.
 
 Keys come only from the environment or the git-ignored .env file and are never printed. Every
 transaction hash is appended to deployments/97-tx.jsonl. Each step stops with the exact failure; nothing
@@ -34,17 +37,36 @@ import deploy as deploy_tool  # noqa: E402
 from proofminer.keyenv import load_key  # noqa: E402
 from reference.protocol import check, job_header, target  # noqa: E402
 
-CHAIN_ID = 97
-GENESIS_HASH = "0x6d3c66c5357ec91d5c43af47e234a939b22557cbb552dc45bebbceeed90fbe34"
-RPC = "https://data-seed-prebsc-1-s1.bnbchain.org:8545"
-RPC_LOGS = "https://bsc-testnet-rpc.publicnode.com"
-DEPLOYED_COMMIT = "580ac91"
-MIN_BALANCE = Web3.to_wei(0.01, "ether")
-DEP_A = ROOT / "deployments/97.json"
-DEP_B = ROOT / "deployments/97-replay-target.json"
-TXLOG = ROOT / "deployments/97-tx.jsonl"
-RESULTS = ROOT / "deployments/97-results.json"
+NETWORKS = {
+    "mainnet": dict(chain_id=56, genesis="0x0d21840abff46b96c84b2ac9e10e4f5cdaeb5693cb665db62a2f3b02d2d57b5b",
+                    rpc="https://bsc-dataseed.bnbchain.org", rpc_logs="https://1rpc.io/bnb", log_step=50,
+                    fork_rpc="https://bsc-dataseed.bnbchain.org", preset="mainnet-test", min_balance=Web3.to_wei(0.004, "ether"), expected_symbol="tPROOF"),
+    "testnet": dict(chain_id=97, genesis="0x6d3c66c5357ec91d5c43af47e234a939b22557cbb552dc45bebbceeed90fbe34",
+                    rpc="https://data-seed-prebsc-1-s1.bnbchain.org:8545", rpc_logs="https://bsc-testnet-rpc.publicnode.com",
+                    log_step=2000, fork_rpc="https://bsc-testnet-rpc.publicnode.com", preset="testnet-e2e", min_balance=Web3.to_wei(0.01, "ether"), expected_symbol="PROOF"),
+}
 ABI = ROOT / "miner/proofminer/abi"
+CHAIN_ID = GENESIS_HASH = RPC = RPC_LOGS = PRESET = MIN_BALANCE = EXPECTED_SYMBOL = None
+DEP_A = DEP_B = TXLOG = RESULTS = None
+DEPLOYED_COMMIT = None
+LOG_STEP = FORK_RPC = None
+# Anvil's public development key signs on local forks, so no mainnet-valid signature is ever created there.
+FORK_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+
+
+def select_network(name: str) -> None:
+    global CHAIN_ID, GENESIS_HASH, RPC, RPC_LOGS, PRESET, MIN_BALANCE, EXPECTED_SYMBOL, DEP_A, DEP_B, TXLOG, RESULTS, DEPLOYED_COMMIT
+    global LOG_STEP, FORK_RPC
+    n = NETWORKS[name]
+    LOG_STEP, FORK_RPC = n["log_step"], n["fork_rpc"]
+    CHAIN_ID, GENESIS_HASH, RPC, RPC_LOGS = n["chain_id"], n["genesis"], n["rpc"], n["rpc_logs"]
+    PRESET, MIN_BALANCE, EXPECTED_SYMBOL = n["preset"], n["min_balance"], n["expected_symbol"]
+    DEP_A = ROOT / f"deployments/{CHAIN_ID}.json"
+    DEP_B = ROOT / f"deployments/{CHAIN_ID}-replay-target.json"
+    TXLOG = ROOT / f"deployments/{CHAIN_ID}-tx.jsonl"
+    RESULTS = ROOT / f"deployments/{CHAIN_ID}-results.json"
+    # The commit that last changed the deployable contracts; deployment is refused if the tree differs.
+    DEPLOYED_COMMIT = git("log", "-1", "--format=%h", "--", "contracts/src", "contracts/foundry.toml")
 
 
 class Stop(Exception):
@@ -94,6 +116,8 @@ def preflight(require_funds: bool = True) -> tuple[Web3, object]:
     diff = git("diff", "--name-only", DEPLOYED_COMMIT, "--", "contracts/src", "contracts/foundry.toml")
     gate(diff == "", f"contracts/src and foundry.toml are identical to {DEPLOYED_COMMIT}",
          f"contract sources differ from {DEPLOYED_COMMIT}: {diff}")
+    gate(PRESET in deploy_tool.PRESETS and deploy_tool.PRESETS[PRESET].get("tokenSymbol", "PROOF") == EXPECTED_SYMBOL,
+         f"preset '{PRESET}' deploys symbol {EXPECTED_SYMBOL}", f"preset '{PRESET}' does not deploy {EXPECTED_SYMBOL}")
     gate(subprocess.run(["git", "check-ignore", "-q", ".env"], cwd=ROOT).returncode == 0, ".env is git-ignored",
          ".env is NOT git-ignored")
     tracked = git("ls-files", ".env")
@@ -108,16 +132,17 @@ def preflight(require_funds: bool = True) -> tuple[Web3, object]:
         w3 = w3_for(url)
         cid = w3.eth.chain_id
         gen = h(w3.eth.get_block(0)["hash"])
-        gate(cid == CHAIN_ID and gen == GENESIS_HASH, f"{url}: chain id 97, BSC testnet genesis",
-             f"{url}: chain id {cid}, genesis {gen} - not BNB Smart Chain testnet")
+        gate(cid == CHAIN_ID and gen == GENESIS_HASH, f"{url}: chain id {CHAIN_ID}, expected genesis {GENESIS_HASH[:12]}..",
+             f"{url}: chain id {cid}, genesis {gen} - not the expected BNB Smart Chain network")
         seen.append(w3)
     fin = seen[0].eth.get_block("finalized")["number"] - 5
     gate(h(seen[0].eth.get_block(fin)["hash"]) == h(seen[1].eth.get_block(fin)["hash"]),
          f"both endpoints agree on block {fin}", "endpoints disagree on a finalized block hash")
     bal = seen[0].eth.get_balance(acct.address)
-    print(f"  [..] deployer {acct.address} balance {Web3.from_wei(bal, 'ether')} tBNB")
+    print(f"  [..] deployer {acct.address} balance {Web3.from_wei(bal, 'ether')} BNB on chain {CHAIN_ID}")
     if require_funds:
-        gate(bal >= MIN_BALANCE, "deployer funded", f"deployer has {Web3.from_wei(bal, 'ether')} tBNB, need >= 0.01")
+        gate(bal >= MIN_BALANCE, "deployer funded",
+             f"deployer has {Web3.from_wei(bal, 'ether')} BNB, need >= {Web3.from_wei(MIN_BALANCE, 'ether')}")
     return seen[0], acct
 
 
@@ -145,7 +170,7 @@ def cmd_deploy(args) -> None:
     commit = git("rev-parse", "HEAD")
     out = {}
     for label, path in (("A", DEP_A), ("B", DEP_B)):
-        rec = deploy_tool.deploy(w3, acct, "testnet-e2e", start)
+        rec = deploy_tool.deploy(w3, acct, PRESET, start, max_cost_wei=Web3.to_wei(0.002, "ether"))
         rec.update(gitHead=commit, contractsCommit=DEPLOYED_COMMIT,
                    role="primary deployment" if label == "A" else "replay-target deployment (identical config, used only to prove proofs cannot be replayed across deployments)")
         path.write_text(json.dumps(rec, indent=2) + "\n")
@@ -191,6 +216,13 @@ def _revert_reason(w3, contract, fn_name, args, sender) -> str:
             if sel.removeprefix("0x") in msg:
                 return name
         return msg[:120]
+
+
+def warm_fork(fw: Web3) -> None:
+    """A fork of a non-archive node can only load state for ~a minute before the upstream prunes it
+    ("missing trie node"). Touch every account the flow needs (the BLAKE2b precompile 0x09) right away
+    so anvil caches it."""
+    fw.eth.call({"to": "0x0000000000000000000000000000000000000009", "data": "0x" + "00" * 213})
 
 
 def cmd_replay(args) -> None:
@@ -244,24 +276,26 @@ def cmd_replay(args) -> None:
     if not shutil.which("anvil"):
         raise Stop("anvil not found (needed for the fork experiment)")
     fork = {}
-    for cid in (97, 31337):
+    for cid in (CHAIN_ID, 31337):
         port = _free_port()
-        proc = subprocess.Popen(["anvil", "--fork-url", RPC_LOGS, "--chain-id", str(cid), "--port", str(port), "--silent"])
+        proc = subprocess.Popen(["anvil", "--fork-url", FORK_RPC, "--chain-id", str(cid), "--port", str(port), "--silent"])
         try:
             fw = w3_for(f"http://127.0.0.1:{port}")
             for _ in range(200):
                 if fw.is_connected():
                     break
                 time.sleep(0.2)
+            warm_fork(fw)
             fm = fw.eth.contract(a["ProofMining"], abi=abi)
-            reason = _revert_reason(fw, fm, "submit", args_, acct.address)
-            rec = _send(fw, acct, fm.functions.submit(*args_), 1_500_000, f"fork-{cid}-submit")
+            fork_acct = Account.from_key(FORK_KEY)  # funded by anvil on forks; never the real key
+            reason = _revert_reason(fw, fm, "submit", args_, fork_acct.address)
+            rec = _send(fw, fork_acct, fm.functions.submit(*args_), 1_500_000, f"fork-{cid}-submit")
             fork[cid] = dict(simulated=reason, status=rec["status"], gasUsed=rec["gasUsed"])
         finally:
             proc.terminate()
     results["crossChain"] = fork
-    gate(fork[97]["status"] == 1, "control: on a chain-id-97 fork the proof is accepted",
-         f"control fork rejected the proof: {fork[97]}")
+    gate(fork[CHAIN_ID]["status"] == 1, f"control: on a chain-id-{CHAIN_ID} fork the proof is accepted",
+         f"control fork rejected the proof: {fork[CHAIN_ID]}")
     gate(fork[31337]["status"] == 0 and fork[31337]["simulated"] == "InsufficientWork",
          "cross-chain replay: on a chain-id-31337 fork of the same state the proof is rejected (InsufficientWork)",
          f"cross-chain replay was not rejected as expected: {fork[31337]}")
@@ -305,8 +339,8 @@ def cmd_verify(args) -> None:
     m = w3.eth.contract(a["ProofMining"], abi=abi)
     tok = w3.eth.contract(a["ProofToken"], abi=json.loads((ABI / "ProofToken.json").read_text()))
     head = w3.eth.block_number
-    logs = lambda ev: [x for lo in range(a["block"], head + 1, 2000)
-                       for x in ev.get_logs(from_block=lo, to_block=min(lo + 1999, head))]
+    logs = lambda ev: [x for lo in range(a["block"], head + 1, LOG_STEP)
+                       for x in ev.get_logs(from_block=lo, to_block=min(lo + LOG_STEP - 1, head))]
     proofs, claims = logs(m.events.ProofInscribed), logs(m.events.Claimed)
     work, total = defaultdict(int), defaultdict(int)
     for p in proofs:
@@ -359,6 +393,7 @@ def cmd_verify(args) -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser()
+    p.add_argument("--network", choices=NETWORKS, default="mainnet")
     sp = p.add_subparsers(dest="cmd", required=True)
     sp.add_parser("preflight").set_defaults(fn=lambda a: preflight(require_funds=True))
     d = sp.add_parser("deploy")
@@ -368,6 +403,7 @@ def main() -> None:
     sp.add_parser("replay").set_defaults(fn=cmd_replay)
     sp.add_parser("verify").set_defaults(fn=cmd_verify)
     args = p.parse_args()
+    select_network(args.network)
     try:
         args.fn(args)
     except Stop as exc:

@@ -35,24 +35,66 @@ PRESETS = {
     # Longer-running public testnet shape: 1 h epochs, 10 min grace.
     "testnet": dict(epochLength=3600, submissionGrace=600, tableSize=1 << 26, initialEpochReward=1000 * 10**18,
                     halvingInterval=8760, minDifficultyFloor=1 << 28, targetSubmissions=200, startDelay=600),
+    # BSC MAINNET end-to-end test with a deliberately worthless, clearly labelled test token:
+    # 1 tPROOF in epoch 0, halving every epoch, cap 2 tPROOF. Not the $PROOF launch.
+    "mainnet-test": dict(epochLength=300, submissionGrace=90, tableSize=1 << 26, initialEpochReward=10**18,
+                         halvingInterval=1, minDifficultyFloor=1 << 26, targetSubmissions=50, startDelay=150,
+                         tokenName="ProofMint Test", tokenSymbol="tPROOF"),
 }
+DEFAULT_IDENTITY = {"tokenName": "ProofMint", "tokenSymbol": "PROOF"}
+
+# Which presets may be deployed on which chains. BSC mainnet (56) only accepts the labelled test token;
+# there is deliberately no $PROOF launch preset until tokenomics and an external audit are complete.
+ALLOWED = {56: {"mainnet-test"}, 97: {"testnet-e2e", "testnet"}}
+LOCAL_CHAINS = {31337}
+MAINNET_MAX_GAS_PRICE = Web3.to_wei(1, "gwei")
+
+
+class DeployRefused(Exception):
+    pass
+
+
+def check_allowed(chain_id: int, preset: str) -> None:
+    if chain_id in LOCAL_CHAINS:
+        return
+    allowed = ALLOWED.get(chain_id)
+    if allowed is None:
+        raise DeployRefused(f"chain {chain_id} is not a known ProofMint deployment target")
+    if preset not in allowed:
+        raise DeployRefused(f"preset '{preset}' may not be deployed on chain {chain_id} (allowed: {sorted(allowed)})")
+
+
+def check_cost(chain_id: int, gas: int, gas_price: int, max_cost_wei: int | None) -> int:
+    if chain_id == 56 and gas_price > MAINNET_MAX_GAS_PRICE:
+        raise DeployRefused(f"gas price {gas_price / 1e9} gwei exceeds the {MAINNET_MAX_GAS_PRICE / 1e9} gwei safety limit")
+    cost = gas * gas_price
+    if max_cost_wei is not None and cost > max_cost_wei:
+        raise DeployRefused(f"estimated cost {Web3.from_wei(cost, 'ether')} BNB exceeds the cap {Web3.from_wei(max_cost_wei, 'ether')}")
+    return cost
 
 FIELDS = ["epochLength", "submissionGrace", "tableSize", "initialEpochReward", "halvingInterval",
-          "minDifficultyFloor", "targetSubmissions", "startTime"]
+          "minDifficultyFloor", "targetSubmissions", "startTime", "tokenName", "tokenSymbol"]
 
 
-def deploy(w3: Web3, account, preset: str, start_time: int | None = None) -> dict:
+def deploy(w3: Web3, account, preset: str, start_time: int | None = None, max_cost_wei: int | None = None,
+           dry_run: bool = False) -> dict:
+    check_allowed(w3.eth.chain_id, preset)
     art = json.loads((ROOT / "contracts/out/ProofMining.sol/ProofMining.json").read_text())
-    p = dict(PRESETS[preset])
+    p = {**DEFAULT_IDENTITY, **PRESETS[preset]}
     delay = p.pop("startDelay")
     if start_time is None:
         start_time = w3.eth.get_block("latest")["timestamp"] + delay if delay else 0
     cfg = {**p, "startTime": start_time}
     factory = w3.eth.contract(abi=art["abi"], bytecode=art["bytecode"]["object"])
+    gas_price = w3.eth.gas_price
     tx = factory.constructor(tuple(cfg[k] for k in FIELDS)).build_transaction({
         "from": account.address, "nonce": w3.eth.get_transaction_count(account.address, "pending"),
-        "gasPrice": w3.eth.gas_price, "chainId": w3.eth.chain_id,
+        "gasPrice": gas_price, "chainId": w3.eth.chain_id,
     })
+    cost = check_cost(w3.eth.chain_id, tx["gas"], gas_price, max_cost_wei)
+    if dry_run:
+        return {"dryRun": True, "chainId": w3.eth.chain_id, "preset": preset, "gas": tx["gas"], "gasPrice": gas_price,
+                "costWei": cost, "config": {k: str(cfg[k]) for k in FIELDS}}
     tx_hash = w3.eth.send_raw_transaction(account.sign_transaction(tx).raw_transaction)
     rcpt = w3.eth.wait_for_transaction_receipt(tx_hash, timeout=300)
     if rcpt["status"] != 1:
@@ -75,6 +117,10 @@ def main() -> None:
     p.add_argument("--preset", choices=PRESETS, default="devnet")
     p.add_argument("--out", type=Path, help="defaults to deployments/<chainId>.json")
     p.add_argument("--start-in", type=int, help="override the preset: start mining this many seconds after the latest block")
+    p.add_argument("--dry-run", action="store_true", help="estimate gas and cost, sign nothing")
+    p.add_argument("--confirm-chain", type=int, help="required for non-local chains: must equal the RPC's chain id")
+    p.add_argument("--max-cost-bnb", type=float, default=0.005, help="refuse if the deployment would cost more")
+    p.add_argument("--force", action="store_true", help="overwrite an existing deployment record")
     args = p.parse_args()
 
     key = load_key("PROOFMINT_DEPLOYER_KEY") or sys.exit("set PROOFMINT_DEPLOYER_KEY (environment or .env)")
@@ -82,11 +128,22 @@ def main() -> None:
     w3.middleware_onion.inject(ExtraDataToPOAMiddleware, layer=0)  # BSC extraData > 32 bytes
     account = Account.from_key(key)
     del key
+    chain_id = w3.eth.chain_id
     bal = w3.eth.get_balance(account.address)
-    print(f"chain {w3.eth.chain_id} | deployer {account.address} | balance {Web3.from_wei(bal, 'ether')} | preset {args.preset}")
+    print(f"chain {chain_id} | deployer {account.address} | balance {Web3.from_wei(bal, 'ether')} | preset {args.preset}")
+    if chain_id not in LOCAL_CHAINS and args.confirm_chain != chain_id and not args.dry_run:
+        sys.exit(f"refusing: pass --confirm-chain {chain_id} to deploy on chain {chain_id}")
+    out = args.out or ROOT / "deployments" / f"{chain_id}.json"
+    if out.exists() and not args.force and not args.dry_run:
+        sys.exit(f"refusing: {out} already exists (use --out or --force)")
     start = None if args.start_in is None else w3.eth.get_block("latest")["timestamp"] + args.start_in
-    record = deploy(w3, account, args.preset, start)
-    out = args.out or ROOT / "deployments" / f"{record['chainId']}.json"
+    try:
+        record = deploy(w3, account, args.preset, start, Web3.to_wei(args.max_cost_bnb, "ether"), args.dry_run)
+    except DeployRefused as exc:
+        sys.exit(f"refusing: {exc}")
+    if args.dry_run:
+        print(json.dumps(record, indent=2))
+        return
     out.write_text(json.dumps(record, indent=2) + "\n")
     print(json.dumps(record, indent=2))
     print(f"-> {out}")

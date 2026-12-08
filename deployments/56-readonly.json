@@ -1,0 +1,142 @@
+{
+  "time": "2026-12-08T09:13:28Z",
+  "signedOrBroadcast": false,
+  "checks": [
+    {
+      "name": "identity https://bsc-dataseed.bnbchain.org",
+      "ok": true,
+      "detail": "chain 56"
+    },
+    {
+      "name": "identity https://bsc-dataseed1.defibit.io",
+      "ok": true,
+      "detail": "chain 56"
+    },
+    {
+      "name": "precompile 0x09",
+      "ok": true,
+      "detail": "BLAKE2b-512('abc') matches hashlib"
+    },
+    {
+      "name": "vector ergo-mainnet-614400",
+      "ok": true,
+      "detail": "BSC node hit == expected"
+    },
+    {
+      "name": "vector min-table-2^16",
+      "ok": true,
+      "detail": "BSC node hit == expected"
+    },
+    {
+      "name": "vector prime-table",
+      "ok": true,
+      "detail": "BSC node hit == expected"
+    },
+    {
+      "name": "vector height-0-nonce-max",
+      "ok": true,
+      "detail": "BSC node hit == expected"
+    },
+    {
+      "name": "vector height-int31-max",
+      "ok": true,
+      "detail": "BSC node hit == expected"
+    },
+    {
+      "name": "vector msg-all-zero",
+      "ok": true,
+      "detail": "BSC node hit == expected"
+    },
+    {
+      "name": "vector msg-all-ff",
+      "ok": true,
+      "detail": "BSC node hit == expected"
+    },
+    {
+      "name": "vector devnet-table-a",
+      "ok": true,
+      "detail": "BSC node hit == expected"
+    },
+    {
+      "name": "vector devnet-table-b",
+      "ok": true,
+      "detail": "BSC node hit == expected"
+    },
+    {
+      "name": "vector high-nonce-bit",
+      "ok": true,
+      "detail": "BSC node hit == expected"
+    },
+    {
+      "name": "creation simulates",
+      "ok": true,
+      "detail": "runtime 7612 bytes at would-be address 0xe3D5f4B84df086eC0f8ebd9252AD7Bb6f71A1DD0"
+    },
+    {
+      "name": "job header",
+      "ok": true,
+      "detail": "BSC node jobHeader == independent Python job_header (chain 56)"
+    },
+    {
+      "name": "valid proof",
+      "ok": true,
+      "detail": "CPU-found nonce 8 at difficulty 16 accepted by the BSC client"
+    },
+    {
+      "name": "duplicate proof",
+      "ok": true,
+      "detail": "reverted with DuplicateSolution"
+    },
+    {
+      "name": "insufficient work",
+      "ok": true,
+      "detail": "reverted with InsufficientWork"
+    },
+    {
+      "name": "unopened epoch",
+      "ok": true,
+      "detail": "reverted with EpochNotOpen"
+    }
+  ],
+  "chain": {
+    "block": 138120939,
+    "gasLimit": 80000000,
+    "gasPriceWei": 50000000,
+    "finalizedLagBlocks": 1,
+    "blockTimeS": 0.45
+  },
+  "bnbUsd": null,
+  "gasVerifyOnly": 984827,
+  "gasDeploy": 2949808,
+  "gasSubmitFirst": 1133480,
+  "gasSubmitRepeat": 1047302,
+  "gasOpenEpochFirst": 100851,
+  "costs": {
+    "deploy (one ProofMining + ProofToken)": {
+      "gas": 2949808,
+      "bnb": 0.0001474904,
+      "usd": null
+    },
+    "submit, first proof in epoch": {
+      "gas": 1133480,
+      "bnb": 5.6674e-05,
+      "usd": null
+    },
+    "submit, repeat": {
+      "gas": 1047302,
+      "bnb": 5.23651e-05,
+      "usd": null
+    },
+    "openEpoch": {
+      "gas": 100851,
+      "bnb": 5.04255e-06,
+      "usd": null
+    },
+    "claimMany (local measurement, 1-2 epochs)": {
+      "gas": 136000,
+      "bnb": 6.8e-06,
+      "usd": null
+    }
+  },
+  "ok": true
+}

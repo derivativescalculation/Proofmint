@@ -298,7 +298,8 @@ def cmd_claim(args) -> None:
         gained = chain.balance(who) - before
         plog.write(kind="claim", account=who, epochs=epochs, amount=str(gained), tx=_tx(rcpt),
                    block=rcpt["blockNumber"], gasUsed=rcpt["gasUsed"], status=rcpt["status"])
-        log(f"{who}: claimed epochs {epochs}: +{Web3.from_wei(gained, 'ether')} PROOF "
+        sym = chain.token.functions.symbol().call()
+        log(f"{who}: claimed epochs {epochs}: +{Web3.from_wei(gained, 'ether')} {sym} "
             f"(balance {Web3.from_wei(chain.balance(who), 'ether')}, gas {rcpt['gasUsed']:,}, tx {_tx(rcpt)})")
 
 

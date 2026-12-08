@@ -107,7 +107,10 @@ def main() -> None:
     if dep:
         r.ok(Web3.to_checksum_address(dep["ProofMining"]) == addr, "deployment record is for a different contract")
         for k, v in dep["config"].items():
-            if k == "startTime":
+            if k in ("tokenName", "tokenSymbol"):
+                actual = tok.functions.name().call() if k == "tokenName" else tok.functions.symbol().call()
+                r.ok(actual == v, f"token {k}: chain {actual!r} != record {v!r}")
+            elif k == "startTime":
                 if int(v):
                     r.ok(cfg["genesis"] == int(v), f"genesis {cfg['genesis']} != startTime {v}")
             else:

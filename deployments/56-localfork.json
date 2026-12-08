@@ -1,0 +1,24 @@
+{
+  "chainId": 56,
+  "preset": "mainnet-test",
+  "ProofMining": "0x855f664A67115cdC8fda812ee9938EB81DeECA97",
+  "ProofToken": "0xb17b3825141fB54825caA81F707Dd8ceEBC693a6",
+  "deployer": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+  "txHash": "0x582bb5d95713a9d79f314dd722507038a07408dafa9952cc0fde59a52887ca02",
+  "block": 138123456,
+  "gasUsed": 2925546,
+  "genesis": 1796722428,
+  "config": {
+    "epochLength": "300",
+    "submissionGrace": "90",
+    "tableSize": "67108864",
+    "initialEpochReward": "1000000000000000000",
+    "halvingInterval": "1",
+    "minDifficultyFloor": "67108864",
+    "targetSubmissions": "50",
+    "startTime": "1796722428",
+    "tokenName": "ProofMint Test",
+    "tokenSymbol": "tPROOF"
+  },
+  "deployedAt": "2026-12-08T09:32:35Z"
+}

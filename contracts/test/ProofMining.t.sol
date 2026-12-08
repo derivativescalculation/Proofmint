@@ -30,7 +30,9 @@ contract ProofMiningTest is Test {
                 halvingInterval: 1000,
                 minDifficultyFloor: 1,
                 targetSubmissions: 4,
-                startTime: 0
+                startTime: 0,
+                tokenName: "ProofMint",
+                tokenSymbol: "PROOF"
             })
         );
         token = mining.token();
