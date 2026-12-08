@@ -25,13 +25,17 @@ from proofminer.keyenv import load_key  # noqa: E402
 PRESETS = {
     # Fast epochs for local end-to-end testing.
     "devnet": dict(epochLength=120, submissionGrace=30, tableSize=1 << 26, initialEpochReward=50 * 10**18,
-                   halvingInterval=1000, minDifficultyFloor=1 << 20, targetSubmissions=8, startDelay=0),
+                   halvingInterval=1000, minDifficultyFloor=1 << 20, targetSubmissions=8, startDelay=0,
+                   lotSize=5 * 10**17),
     # Local multi-worker tests: 512 MiB table so several device workers fit on one GPU.
     "devnet-small": dict(epochLength=120, submissionGrace=30, tableSize=1 << 24, initialEpochReward=50 * 10**18,
                          halvingInterval=1000, minDifficultyFloor=1 << 20, targetSubmissions=8, startDelay=0),
     # CPU-minable parameters for automated integration tests (difficulty 1 accepts any nonce).
     "ci": dict(epochLength=60, submissionGrace=20, tableSize=1 << 26, initialEpochReward=50 * 10**18,
                halvingInterval=1000, minDifficultyFloor=1, targetSubmissions=1_000_000, startDelay=0),
+    "ci-lots": dict(epochLength=60, submissionGrace=20, tableSize=1 << 26, initialEpochReward=50 * 10**18,
+                    halvingInterval=1000, minDifficultyFloor=1, targetSubmissions=1_000_000, startDelay=0,
+                    lotSize=5 * 10**17),
     # BSC testnet end-to-end validation: short epochs so a session sees several epochs and claims.
     "testnet-e2e": dict(epochLength=300, submissionGrace=90, tableSize=1 << 26, initialEpochReward=100 * 10**18,
                         halvingInterval=100_000, minDifficultyFloor=1 << 26, targetSubmissions=50, startDelay=60),
@@ -42,13 +46,20 @@ PRESETS = {
     # 1 tPROOF in epoch 0, halving every epoch, cap 2 tPROOF. Not the $PROOF launch.
     "mainnet-test": dict(epochLength=300, submissionGrace=90, tableSize=1 << 26, initialEpochReward=10**18,
                          halvingInterval=1, minDifficultyFloor=1 << 26, targetSubmissions=50, startDelay=150,
-                         tokenName="ProofMint Test", tokenSymbol="tPROOF"),
+                         tokenName="ProofMint Test", tokenSymbol="tPROOF", lotSize=0),
+    # THE $PROOF LAUNCH (owner's decisions, 2026-12-08): 21,000,000 PROOF cap, 100% mined, 1 h epochs + 10 min
+    # grace, 300 PROOF per epoch halving every 35,000 epochs (~4 years), 10 PROOF lots, N = 2^26, floor 2^28,
+    # 200 target proofs per epoch, mining starts 48 h after deployment. Requires --launch to deploy.
+    "mainnet-launch": dict(epochLength=3600, submissionGrace=600, tableSize=1 << 26, initialEpochReward=300 * 10**18,
+                           halvingInterval=35_000, minDifficultyFloor=1 << 28, targetSubmissions=200,
+                           startDelay=48 * 3600, tokenName="ProofMint", tokenSymbol="PROOF", lotSize=10 * 10**18),
 }
-DEFAULT_IDENTITY = {"tokenName": "ProofMint", "tokenSymbol": "PROOF"}
+LAUNCH_PRESETS = {"mainnet-launch"}
+DEFAULT_IDENTITY = {"tokenName": "ProofMint", "tokenSymbol": "PROOF", "lotSize": 0}
 
 # Which presets may be deployed on which chains. BSC mainnet (56) only accepts the labelled test token;
 # there is deliberately no $PROOF launch preset until tokenomics and an external audit are complete.
-ALLOWED = {56: {"mainnet-test"}, 97: {"testnet-e2e", "testnet"}}
+ALLOWED = {56: {"mainnet-test", "mainnet-launch"}, 97: {"testnet-e2e", "testnet"}}
 LOCAL_CHAINS = {31337}
 MAINNET_MAX_GAS_PRICE = Web3.to_wei(1, "gwei")
 
@@ -76,12 +87,14 @@ def check_cost(chain_id: int, gas: int, gas_price: int, max_cost_wei: int | None
     return cost
 
 FIELDS = ["epochLength", "submissionGrace", "tableSize", "initialEpochReward", "halvingInterval",
-          "minDifficultyFloor", "targetSubmissions", "startTime", "tokenName", "tokenSymbol"]
+          "minDifficultyFloor", "targetSubmissions", "startTime", "tokenName", "tokenSymbol", "lotSize"]
 
 
 def deploy(w3: Web3, account, preset: str, start_time: int | None = None, max_cost_wei: int | None = None,
-           dry_run: bool = False) -> dict:
+           dry_run: bool = False, launch: bool = False) -> dict:
     check_allowed(w3.eth.chain_id, preset)
+    if preset in LAUNCH_PRESETS and not (launch or dry_run):
+        raise DeployRefused(f"'{preset}' deploys the real, immutable $PROOF contracts: pass --launch to confirm")
     art = json.loads((ROOT / "contracts/out/ProofMining.sol/ProofMining.json").read_text())
     p = {**DEFAULT_IDENTITY, **PRESETS[preset]}
     delay = p.pop("startDelay")
@@ -124,6 +137,7 @@ def main() -> None:
     p.add_argument("--confirm-chain", type=int, help="required for non-local chains: must equal the RPC's chain id")
     p.add_argument("--max-cost-bnb", type=float, default=0.005, help="refuse if the deployment would cost more")
     p.add_argument("--force", action="store_true", help="overwrite an existing deployment record")
+    p.add_argument("--launch", action="store_true", help="confirm deploying the real $PROOF launch preset")
     args = p.parse_args()
 
     key = load_key("PROOFMINT_DEPLOYER_KEY") or sys.exit("set PROOFMINT_DEPLOYER_KEY (environment or .env)")
@@ -141,7 +155,7 @@ def main() -> None:
         sys.exit(f"refusing: {out} already exists (use --out or --force)")
     start = None if args.start_in is None else w3.eth.get_block("latest")["timestamp"] + args.start_in
     try:
-        record = deploy(w3, account, args.preset, start, Web3.to_wei(args.max_cost_bnb, "ether"), args.dry_run)
+        record = deploy(w3, account, args.preset, start, Web3.to_wei(args.max_cost_bnb, "ether"), args.dry_run, args.launch)
     except DeployRefused as exc:
         sys.exit(f"refusing: {exc}")
     if args.dry_run:

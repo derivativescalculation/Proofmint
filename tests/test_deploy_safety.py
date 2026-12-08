@@ -32,10 +32,27 @@ def test_mainnet_only_accepts_labelled_test_preset():
     deploy.check_allowed(31337, "devnet")
 
 
-def test_no_mainnet_preset_deploys_the_real_token():
+def test_only_the_launch_preset_deploys_the_real_token():
     for preset in deploy.ALLOWED[56]:
         cfg = {**deploy.DEFAULT_IDENTITY, **deploy.PRESETS[preset]}
-        assert cfg["tokenSymbol"] != "PROOF" and "Test" in cfg["tokenName"]
+        if preset in deploy.LAUNCH_PRESETS:
+            assert cfg["tokenSymbol"] == "PROOF" and cfg["tokenName"] == "ProofMint"
+        else:
+            assert cfg["tokenSymbol"] != "PROOF" and "Test" in cfg["tokenName"]
+
+
+def test_launch_parameters_are_the_approved_ones():
+    p = deploy.PRESETS["mainnet-launch"]
+    assert 2 * p["initialEpochReward"] * p["halvingInterval"] == 21_000_000 * 10**18
+    assert (p["epochLength"], p["submissionGrace"], p["halvingInterval"]) == (3600, 600, 35_000)
+    assert p["initialEpochReward"] == 300 * 10**18 and p["lotSize"] == 10 * 10**18
+    assert p["tableSize"] == 1 << 26 and p["minDifficultyFloor"] == 1 << 28 and p["targetSubmissions"] == 200
+    assert p["startDelay"] == 48 * 3600
+
+
+def test_cli_launch_requires_explicit_flag(fake_mainnet, tmp_path):
+    r = _cli(fake_mainnet, "--preset", "mainnet-launch", "--confirm-chain", "56", tmp_path=tmp_path)
+    assert r.returncode != 0 and "--launch" in r.stderr + r.stdout
 
 
 def test_mainnet_test_emission_is_tiny_and_bounded():

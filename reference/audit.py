@@ -94,7 +94,10 @@ def get_logs(event, start: int, end: int, step: int, retries: int = 6):
     return out
 
 
-def events_from_receipts(w3, mining, token, tx_files: list[Path]):
+LOT_EVENTS = ("Credited", "LotIssued", "Redeemed", "Withdrawn")
+
+
+def events_from_receipts(w3, mining, token, tx_files: list[Path], lots=None):
     """Collects this deployment's events from the receipts of known transactions (no eth_getLogs).
     Completeness is proven separately against on-chain counters (see `check_completeness`)."""
     from web3.logs import DISCARD
@@ -106,7 +109,8 @@ def events_from_receipts(w3, mining, token, tx_files: list[Path]):
                 h = json.loads(line).get("tx")
                 if h and h not in hashes:
                     hashes.append(h)
-    found = {"EpochOpened": [], "ProofInscribed": [], "Claimed": [], "Transfer": []}
+    found = {"EpochOpened": [], "ProofInscribed": [], "Claimed": [], "Transfer": [], "LotTransfer": []}
+    found.update({n: [] for n in LOT_EVENTS})
     for h in hashes:
         rc = w3.eth.get_transaction_receipt(h)
         for name in ("EpochOpened", "ProofInscribed", "Claimed"):
@@ -114,7 +118,102 @@ def events_from_receipts(w3, mining, token, tx_files: list[Path]):
                             if e.address == mining.address]
         found["Transfer"] += [e for e in token.events.Transfer().process_receipt(rc, errors=DISCARD)
                               if e.address == token.address]
+        if lots is not None:
+            for name in LOT_EVENTS:
+                found[name] += [e for e in getattr(lots.events, name)().process_receipt(rc, errors=DISCARD)
+                                if e.address == lots.address]
+            found["LotTransfer"] += [e for e in lots.events.Transfer().process_receipt(rc, errors=DISCARD)
+                                     if e.address == lots.address]
     return found, len(hashes)
+
+
+def audit_lots(r, token, lots, claims, mints, ev, accounts_hint=()) -> dict:
+    """Independently reconstructs mining-lot accounting from raw events, in chain order, and checks it
+    against contract state:
+      - every Claimed is matched by a Credited (same tx, epoch, account, amount), and every mint goes to
+        MiningLots: entitlement comes only from verified claims;
+      - each account's entitlement stream is consumed in order by lots (offset == lot.entitlementStart)
+        and withdrawals, never beyond what was credited;
+      - lot ids are sequential and unique; ownership is tracked through every transfer; each lot is
+        redeemed at most once, by its owner at that moment, for exactly lotSize;
+      - counters, per-account progress and full backing (balance == outstanding * lotSize + sum progress)."""
+    L = lots.functions.lotSize().call()
+
+    def key(e):
+        return (bytes(e.transactionHash), e.args.epoch, e.args.account, e.args.amount)
+
+    r.ok(sorted(map(key, claims)) == sorted(map(key, ev["Credited"])),
+         "Claimed and Credited events differ: some entitlement is not backed by a verified claim (or vice versa)")
+    r.ok(all(t.args.to == lots.address for t in mints), "a PROOF mint went somewhere other than MiningLots")
+
+    tagged = []
+    for kind in ("Credited", "LotIssued", "Withdrawn", "Redeemed", "LotTransfer"):
+        tagged += [(kind, e) for e in ev[kind]]
+    tagged.sort(key=lambda x: (x[1].blockNumber, x[1].logIndex))
+    credited, consumed = defaultdict(int), defaultdict(int)
+    owner, last_owner = {}, {}
+    issued, redeemed, next_id, withdrawn = set(), set(), 1, 0
+    for kind, e in tagged:
+        a = e.args
+        if kind == "Credited":
+            credited[a.account] += a.amount
+        elif kind == "LotTransfer":
+            frm, to, tid = a["from"], a["to"], a["tokenId"]
+            if frm == ZERO:
+                r.ok(tid not in owner and tid not in redeemed, f"lot {tid} minted twice")
+                owner[tid] = to
+            elif to == ZERO:
+                r.ok(owner.get(tid) == frm, f"lot {tid} burned by a non-owner")
+                last_owner[tid] = owner.pop(tid, None)
+            else:
+                r.ok(owner.get(tid) == frm, f"lot {tid} transferred by a non-owner")
+                owner[tid] = to
+        elif kind == "LotIssued":
+            r.ok(a.id == next_id, f"lot id {a.id} out of sequence (expected {next_id})")
+            next_id = a.id + 1
+            r.ok(owner.get(a.id) == a.miner, f"lot {a.id} not minted to its miner")
+            r.ok(a.entitlementStart == consumed[a.miner],
+                 f"lot {a.id} provenance offset {a.entitlementStart} != stream position {consumed[a.miner]}")
+            consumed[a.miner] += L
+            r.ok(consumed[a.miner] <= credited[a.miner], f"lot {a.id} exceeds {a.miner}'s verified entitlement")
+            issued.add(a.id)
+        elif kind == "Withdrawn":
+            consumed[a.account] += a.amount
+            withdrawn += a.amount
+            r.ok(consumed[a.account] <= credited[a.account], f"withdrawal exceeds {a.account}'s verified entitlement")
+        elif kind == "Redeemed":
+            r.ok(a.id in issued, f"redeemed lot {a.id} was never issued")
+            r.ok(a.id not in redeemed, f"lot {a.id} redeemed twice")
+            r.ok(a.amount == L, f"lot {a.id} redeemed for {a.amount}, not lotSize {L}")
+            r.ok(last_owner.get(a.id) == a.owner, f"lot {a.id} redemption paid someone other than its owner")
+            redeemed.add(a.id)
+    f = lots.functions
+    outstanding = len(issued) - len(redeemed)
+    r.ok(f.nextLotId().call() == next_id and f.totalIssued().call() == len(issued),
+         "lot issuance counters differ: a LotIssued event is missing")
+    r.ok(f.totalRedeemed().call() == len(redeemed) and f.outstanding().call() == outstanding,
+         "redemption counters differ: an event is missing")
+    r.ok(f.totalWithdrawn().call() == withdrawn, "withdrawal total differs: a Withdrawn event is missing")
+    progress_sum = 0
+    for acct in set(credited) | set(accounts_hint):
+        prog = credited[acct] - consumed[acct]
+        progress_sum += prog
+        r.ok(f.progress(acct).call() == prog, f"{acct}: on-chain progress differs from reconstruction")
+        r.ok(f.credited(acct).call() == credited[acct] and f.consumed(acct).call() == consumed[acct],
+             f"{acct}: stream counters differ")
+    bal = token.functions.balanceOf(lots.address).call()
+    r.ok(bal == outstanding * L + progress_sum,
+         f"MiningLots holds {bal}, liabilities {outstanding * L + progress_sum}: not fully backed")
+    for i in sorted(owner):
+        try:
+            onchain_owner = f.ownerOf(i).call()
+        except Exception:  # burned on chain but still outstanding in the reconstruction: an event is missing
+            onchain_owner = None
+        r.ok(onchain_owner == owner[i], f"lot {i}: on-chain owner {onchain_owner} differs from reconstruction {owner[i]}")
+    return {"lots_issued": len(issued), "lots_redeemed": len(redeemed), "lots_outstanding": outstanding,
+            "withdrawn": withdrawn, "lot_size": L, "backing": bal}
+
+
 
 
 def check_completeness(r, mining, token, opened, proofs, claims, mints) -> None:
@@ -190,7 +289,12 @@ def main() -> None:
     if dep:
         r.ok(Web3.to_checksum_address(dep["ProofMining"]) == addr, "deployment record is for a different contract")
         for k, v in dep["config"].items():
-            if k in ("tokenName", "tokenSymbol"):
+            if k == "lotSize":
+                has_lots = any(x.get("name") == "lots" for x in m.abi) and m.functions.lots().call() != ZERO
+                onchain = (w3.eth.contract(m.functions.lots().call(), abi=json.loads((ABI / "MiningLots.json").read_text()))
+                           .functions.lotSize().call() if has_lots else 0)
+                r.ok(onchain == int(v), f"lotSize: chain {onchain} != record {v}")
+            elif k in ("tokenName", "tokenSymbol"):
                 actual = tok.functions.name().call() if k == "tokenName" else tok.functions.symbol().call()
                 r.ok(actual == v, f"token {k}: chain {actual!r} != record {v!r}")
             elif k == "startTime":
@@ -210,8 +314,13 @@ def main() -> None:
         return 0 if k >= 256 else cfg["initialEpochReward"] >> k
 
     # -- events, merged in chain order -------------------------------------------------------------
+    lots_addr = m.functions.lots().call() if any(x.get("name") == "lots" for x in m.abi) else ZERO
+    lots = w3.eth.contract(lots_addr, abi=json.loads((ABI / "MiningLots.json").read_text())) if lots_addr != ZERO else None
+    lots_ev = None
     if args.tx_files:
-        found, ntx = events_from_receipts(w3, m, tok, [Path(x) for x in args.tx_files.split(",")])
+        found, ntx = events_from_receipts(w3, m, tok, [Path(x) for x in args.tx_files.split(",")], lots)
+        if lots is not None:
+            lots_ev = {k: found[k] for k in (*LOT_EVENTS, "LotTransfer")}
         opened, proofs, claims = found["EpochOpened"], found["ProofInscribed"], found["Claimed"]
         mints = [t for t in found["Transfer"] if t.args["from"] == ZERO]
         print(f"  events read from {ntx} transaction receipts (no eth_getLogs)")
@@ -220,6 +329,9 @@ def main() -> None:
         proofs = get_logs(ev(ml, "ProofInscribed"), start, head, args.log_step)
         claims = get_logs(ev(ml, "Claimed"), start, head, args.log_step)
         mints = [t for t in get_logs(ev(tokl, "Transfer"), start, head, args.log_step) if t.args["from"] == ZERO]
+        if lots is not None:
+            lots_ev = {n: get_logs([getattr(lots.events, n)], start, head, args.log_step) for n in LOT_EVENTS}
+            lots_ev["LotTransfer"] = get_logs([lots.events.Transfer], start, head, args.log_step)
     check_completeness(r, m, tok, opened, proofs, claims, mints)
     stream = sorted(opened + proofs, key=lambda e: (e.blockNumber, e.logIndex))
 
@@ -326,6 +438,9 @@ def main() -> None:
     r.ok(minted == sum(c.args.amount for c in claims), "mints that are not matched by Claimed events")
     r.ok(supply == minted and supply <= cap, f"total supply {supply} vs mints {minted}, cap {cap}")
 
+    lot_summary = audit_lots(r, tok, lots, claims, mints, lots_ev) if lots is not None else None
+    if lot_summary:
+        print(f"  lots: {lot_summary}")
     print(f"audited {len(opened)} epochs opened, {len(proofs)} proofs, {len(claims)} claims; "
           f"supply {Web3.from_wei(supply, 'ether')} {tok.functions.symbol().call()} of cap {Web3.from_wei(cap, 'ether')}; {r.checks} checks")
     print("RESULT:", "OK - every proof, challenge, claim and mint independently re-derived" if not r.errors else f"{len(r.errors)} ERRORS")
