@@ -143,7 +143,8 @@ class Browser:
             if v:
                 return v
             await asyncio.sleep(0.1)
-        raise AssertionError(f"timed out waiting for: {expr}")
+        page = await self.js("location.hash + ' | ' + document.querySelector('main').innerText.slice(0, 600) + ' | toast: ' + document.querySelector('#toast').innerText")
+        raise AssertionError(f"timed out waiting for: {expr} -- page: {page}")
 
     async def as_account(self, addr):
         if self.script:

@@ -233,3 +233,37 @@ def test_container_entrypoint_indexes_and_serves(env, tmp_path):
     finally:
         proc.terminate()
         proc.wait(10)
+
+
+def test_static_files_gzip_cache_and_no_traversal(env):
+    import gzip
+    import http.client
+    from urllib.parse import urlparse
+    u = urlparse(env["base"])
+
+    def raw(path, headers=None):
+        c = http.client.HTTPConnection(u.hostname, u.port, timeout=30)
+        c.request("GET", path, headers=headers or {})
+        r = c.getresponse()
+        return r.status, dict(r.getheaders()), r.read()
+
+    plain = (ROOT / "web/app.js").read_bytes()
+    st, h, body = raw("/app.js", {"Accept-Encoding": "gzip"})
+    assert st == 200 and h["Content-Encoding"] == "gzip" and gzip.decompress(body) == plain and h["Cache-Control"] == "no-cache"
+    st, h, body = raw("/vendor/ethers-6.13.4.umd.min.js")
+    assert st == 200 and "Content-Encoding" not in h and "immutable" in h["Cache-Control"]
+    for evil in ("/../indexer/api.py", "/%2e%2e/indexer/api.py", "/..%2f..%2f.env", "/vendor/../../README.md"):
+        st, _, body = raw(evil)
+        assert st == 404 and b"import" not in body, evil
+
+
+def test_concurrent_requests_with_batched_reads(env):
+    """Batched RPC reads on parallel request threads must not interfere (one web3 instance per thread)."""
+    from concurrent.futures import ThreadPoolExecutor
+    paths = [f"/api/claimable/{env['alice']}", f"/api/miners/{env['bob']}", f"/api/claimable/{env['bob']}",
+             f"/api/miners/{env['alice']}", "/api/profitability?hashrate_mhs=40"] * 8
+    with ThreadPoolExecutor(16) as ex:
+        out = list(ex.map(lambda p: get(env, p), paths))
+    assert all("error" not in o for o in out)
+    bal = str(env["tok"].functions.balanceOf(env["alice"]).call())
+    assert all(o["proofBalance"] == bal for p, o in zip(paths, out) if p == f"/api/miners/{env['alice']}")

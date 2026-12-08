@@ -1,0 +1,19 @@
+# Upload only what the Dockerfile copies.
+.env
+.env.*
+*.key
+keys/
+secrets/
+.venv*/
+**/__pycache__/
+*.db
+contracts/
+docs/
+tests/
+vectors/
+spec/
+tools/
+pool/
+pool-data/
+deployments/stability/
+miner/proofminer/kernels/

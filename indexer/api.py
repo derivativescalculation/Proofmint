@@ -20,6 +20,7 @@ Endpoints (JSON). Every list item carries its tx hash and block for on-chain tra
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import os
 import sqlite3
@@ -39,18 +40,23 @@ from indexer import analytics  # noqa: E402
 from indexer.indexer import ABI, web3  # noqa: E402
 
 WEB = ROOT / "web"
+STATIC_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+                ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon"}
+STATIC_CACHE: dict = {}  # web/ is part of the image, so file contents never change while the process runs
 
 
 class Api:
+    """Request handlers run on many threads. web3's batch mode is per instance and not thread-safe, so every
+    thread gets its own Web3 connection and contract objects (`w3`, `mining`, `token`, `lots`, `market`)."""
+
+    CONTRACTS = ("ProofMining", "ProofToken", "MiningLots", "ProofMarket", "LotMarket")
+
     def __init__(self, rpc: str, system: dict, db_path: str):
-        self.w3 = web3(rpc)
+        self.rpc = rpc
         self.system = system
         self.db_path = db_path
-        c = lambda key, abi: self.w3.eth.contract(Web3.to_checksum_address(system[key]), abi=json.loads((ABI / f"{abi}.json").read_text()))
-        self.mining = c("ProofMining", "ProofMining")
-        self.token = c("ProofToken", "ProofToken")
-        self.lots = c("MiningLots", "MiningLots") if system.get("MiningLots") else None
-        self.market = c("ProofMarket", "ProofMarket") if system.get("ProofMarket") else None
+        self._abi = {k: json.loads((ABI / f"{k}.json").read_text()) for k in self.CONTRACTS if system.get(k)}
+        self._local = threading.local()
         f = self.mining.functions
         self.cfg = {"chainId": self.w3.eth.chain_id, "genesis": f.genesis().call(), "epochLength": f.epochLength().call(),
                     "submissionGrace": f.submissionGrace().call(), "tableSize": f.tableSize().call(),
@@ -60,7 +66,7 @@ class Api:
                     "contracts": {k: v for k, v in system.items() if k in ("ProofMining", "ProofToken", "MiningLots", "ProofMarket", "LotMarket", "Treasury")},
                     "quotes": system.get("quotes", {}),
                     "notice": os.environ.get("PROOFMINT_NOTICE") or system.get("notice", "")}
-        lot_market = c("LotMarket", "LotMarket") if system.get("LotMarket") else None
+        lot_market = self._tl().c.get("LotMarket")
         erc20 = json.loads((ABI / "ProofToken.json").read_text())
         self.cfg["takerFeeBps"] = self.market.functions.takerFeeBps().call() if self.market else 0
         self.cfg["lotTakerFeeBps"] = lot_market.functions.takerFeeBps().call() if lot_market else 0
@@ -68,6 +74,19 @@ class Api:
                                      for a in self.cfg["quotes"].values()}
         self._cache: dict[str, tuple[float, object]] = {}
         self.lock = threading.Lock()
+
+    def _tl(self):
+        t = self._local
+        if not hasattr(t, "w3"):
+            t.w3 = web3(self.rpc)
+            t.c = {k: t.w3.eth.contract(Web3.to_checksum_address(self.system[k]), abi=a) for k, a in self._abi.items()}
+        return t
+
+    w3 = property(lambda self: self._tl().w3)
+    mining = property(lambda self: self._tl().c["ProofMining"])
+    token = property(lambda self: self._tl().c["ProofToken"])
+    lots = property(lambda self: self._tl().c.get("MiningLots"))
+    market = property(lambda self: self._tl().c.get("ProofMarket"))
 
     def db(self):
         return sqlite3.connect(self.db_path)
@@ -261,14 +280,39 @@ def make_handler(api: Api, assistant):
         def __init__(self, *a, **kw):
             super().__init__(*a, directory=str(WEB), **kw)
 
-        def _json(self, obj, status=200):
-            body = json.dumps(obj, default=str).encode()
+        def _gzip_ok(self):
+            return "gzip" in self.headers.get("Accept-Encoding", "")
+
+        def _send(self, status, body, ctype, cache, extra=()):
+            if len(body) > 1024 and self._gzip_ok():
+                body = gzip.compress(body, 6)
+                extra = (*extra, ("Content-Encoding", "gzip"))
             self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", cache)
+            self.send_header("Vary", "Accept-Encoding")
+            for k, v in extra:
+                self.send_header(k, v)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        def _json(self, obj, status=200):
+            self._send(status, json.dumps(obj, default=str).encode(), "application/json", "no-store",
+                       (("Access-Control-Allow-Origin", "*"),))
+
+        def _static(self, path):
+            """Serves web/ with gzip. Versioned vendor files are immutable; everything else revalidates."""
+            rel = "index.html" if path in ("", "/") else path.lstrip("/")
+            f = (WEB / rel).resolve()
+            if WEB.resolve() not in f.parents or not f.is_file():
+                return self._send(404, b"not found", "text/plain", "no-store")
+            body = STATIC_CACHE.get(f)
+            if body is None:
+                body = STATIC_CACHE[f] = f.read_bytes()
+            ctype = STATIC_TYPES.get(f.suffix, "application/octet-stream")
+            cache = "public, max-age=31536000, immutable" if rel.startswith("vendor/") else "no-cache"
+            self._send(200, body, ctype, cache, (("X-Content-Type-Options", "nosniff"),))
 
         def log_message(self, *a):
             pass
@@ -278,7 +322,7 @@ def make_handler(api: Api, assistant):
             q = parse_qs(u.query)
             parts = [p for p in u.path.split("/") if p]
             if not parts or parts[0] != "api":
-                return super().do_GET()
+                return self._static(u.path)
             try:
                 lim = int(q.get("limit", [50])[0])
                 route = parts[1] if len(parts) > 1 else ""
