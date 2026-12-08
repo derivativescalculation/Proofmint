@@ -318,7 +318,7 @@ def cmd_replay(args) -> None:
     txlog(**rec)
     results["crossDeployment"] = rec | {"reason": reason}
     gate(rec["status"] == 0 and reason == "InsufficientWork",
-         f"cross-deployment replay rejected on testnet ({reason}), tx {rec['tx']}", f"replay to B not rejected: {rec} {reason}")
+         f"cross-deployment replay rejected on chain {CHAIN_ID} ({reason}), tx {rec['tx']}", f"replay to B not rejected: {rec} {reason}")
 
     # 3. Genuine submission to A, then a duplicate.
     rec = _send(w3, acct, mA.functions.submit(*args_), 1_500_000, "submit-withheld-A")
@@ -330,7 +330,7 @@ def cmd_replay(args) -> None:
     txlog(**rec)
     results["duplicate"] = rec | {"reason": reason}
     gate(rec["status"] == 0 and reason == "DuplicateSolution",
-         f"duplicate rejected on testnet (DuplicateSolution), gas {rec['gasUsed']:,}, tx {rec['tx']}", f"duplicate not rejected: {rec}")
+         f"duplicate rejected on chain {CHAIN_ID} (DuplicateSolution), gas {rec['gasUsed']:,}, tx {rec['tx']}", f"duplicate not rejected: {rec}")
     # Same nonce at a lower declared difficulty is the same proof.
     if d > 1:
         reason = _revert_reason(w3, mA, "submit", (epoch, beneficiary, 0, found, max(min_diff, 1)), acct.address)

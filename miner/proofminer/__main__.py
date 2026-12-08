@@ -175,6 +175,46 @@ class Submitter(threading.Thread):
                 self.busy = False
 
 
+class JobWatcher(threading.Thread):
+    """Refreshes jobs and opens new epochs in the background so the GPU loop never waits on RPC.
+    Over public mainnet endpoints a synchronous refresh took 22-31 s, which left the GPU idle."""
+
+    INTERVAL_S = 5
+
+    def __init__(self, chain, beneficiaries: list[str], tip_bps: int, plog: ProofLog):
+        super().__init__(daemon=True)
+        self.chain, self.beneficiaries, self.tip_bps, self.plog = chain, beneficiaries, tip_bps, plog
+        self._lock = threading.Lock()
+        self._jobs = None
+        self._verified_epoch = None
+        self._opened_for = -1
+
+    def latest(self):
+        with self._lock:
+            return self._jobs
+
+    def run(self) -> None:
+        while True:
+            t0 = time.time()
+            try:
+                cur = self.chain.current_epoch()
+                jobs = self.chain.job_snapshot(self.beneficiaries, self.tip_bps, self._verified_epoch)
+                have = next(iter(jobs.values())).epoch if jobs else -1
+                if cur >= 0 and cur > have and self._opened_for != cur:
+                    self._opened_for = cur
+                    log(f"epoch {cur} has started; opening it on-chain")
+                    rc = self.chain.open_epoch()
+                    self.plog.write(kind="openEpoch", epoch=cur, tx=_tx(rc), block=rc["blockNumber"],
+                                    gasUsed=rc["gasUsed"], status=rc["status"])
+                if jobs:
+                    self._verified_epoch = have
+                    with self._lock:
+                        self._jobs = jobs
+            except Exception as exc:
+                log(f"  job refresh failed ({str(exc)[:120]}); keeping the current job")
+            time.sleep(max(0.0, self.INTERVAL_S - (time.time() - t0)))
+
+
 def cmd_mine(args) -> None:
     from .chain import Chain
 
@@ -201,45 +241,33 @@ def cmd_mine(args) -> None:
     sub = Submitter(chain, plog)
     sub.start()
     nonce = secrets.randbits(63)  # random start so several rigs on one beneficiary never overlap
+    watcher = JobWatcher(chain, beneficiaries, args.tip_bps, plog)
+    watcher.start()
     jobs: dict = {}
     epoch, hashrate, found = None, 0.0, 0
-    last_status = last_job_check = last_rotate = 0.0
-    opened_for, who = -1, 0
+    last_status = last_rotate = 0.0
+    who = 0
     t_start = time.time()
 
     while args.duration <= 0 or time.time() - t_start < args.duration:
         now = time.time()
-        if epoch is None or now - last_job_check > 3:
-            last_job_check = now
-            fresh = None
-            try:
-                cur = chain.current_epoch()
-                if opened_for != cur and (not chain.started() or cur > chain.last_opened()):
-                    opened_for = cur
-                    log(f"epoch {cur} has started; opening it on-chain")
-                    rc = chain.open_epoch()
-                    plog.write(kind="openEpoch", epoch=cur, tx=_tx(rc), block=rc["blockNumber"],
-                               gasUsed=rc["gasUsed"], status=rc["status"])
-                if chain.started():
-                    fresh = {b: chain.job(b, args.tip_bps) for b in beneficiaries}
-            except Exception as exc:
-                log(f"  RPC error while refreshing the job ({exc}); continuing on the current job")
-            if fresh is None and epoch is None:
-                time.sleep(2)  # waiting for the opening to reach the job block tag
+        fresh = watcher.latest()  # never blocks on the network
+        if fresh is None:
+            if epoch is None:
+                time.sleep(1)  # waiting for the first job to reach the job block
                 continue
-            if fresh:
-                new_epoch = next(iter(fresh.values())).epoch
-                if new_epoch != epoch:
-                    jobs, epoch = fresh, new_epoch
-                    j = jobs[beneficiaries[0]]
-                    log(f"epoch {epoch}: challenge {j.challenge.hex()[:16]}... min difficulty {j.min_difficulty:,}")
-                    log(f"  building table: {engine.build_table(epoch, log=log):.2f}s")
-                    selftest.check_engine(engine, epoch, samples=8, log=lambda m: None)
-                    if not hashrate:
-                        hashrate = engine.autotune()
-                else:
-                    for b, j in fresh.items():
-                        jobs[b].min_difficulty = j.min_difficulty
+        else:
+            new_epoch = next(iter(fresh.values())).epoch
+            if new_epoch != epoch:
+                jobs, epoch = fresh, new_epoch
+                j = jobs[beneficiaries[0]]
+                log(f"epoch {epoch}: challenge {j.challenge.hex()[:16]}... min difficulty {j.min_difficulty:,}")
+                log(f"  building table: {engine.build_table(epoch, log=log):.2f}s")
+                selftest.check_engine(engine, epoch, samples=8, log=lambda m: None)
+                if not hashrate:
+                    hashrate = engine.autotune()
+            else:
+                jobs = fresh
 
         if len(beneficiaries) > 1 and now - last_rotate > args.rotate_seconds:
             last_rotate, who = now, (who + 1) % len(beneficiaries)

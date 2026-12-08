@@ -94,6 +94,45 @@ class Chain:
             raise RuntimeError("contract job header differs from the independent reference computation")
         return Job(epoch, challenge, min_diff, header, f.epochEnd(epoch).call())
 
+    def read_block(self):
+        """The block number (or tag) that job reads use. Resolved once per refresh to save round trips."""
+        if self.block_tag != "finalized":
+            return self.block_tag
+        latest = self.w3.eth.block_number
+        try:
+            return min(self.w3.eth.get_block("finalized")["number"], latest)
+        except Exception:
+            return latest - 2
+
+    def _call_at(self, fn, blk):
+        if not isinstance(blk, int):
+            return fn.call(block_identifier=blk)
+        last_exc = None
+        for back in (0, 2, 4):
+            try:
+                return fn.call(block_identifier=blk - back)
+            except Exception as exc:
+                last_exc = exc
+        raise last_exc
+
+    def job_snapshot(self, beneficiaries: list[str], tip_bps: int, verified_epoch: int | None = None) -> dict[str, Job] | None:
+        """All jobs for one refresh with few round trips: started, lastOpenedEpoch and epochState at one block;
+        headers computed locally. The contract's jobHeader is cross-checked once per new epoch."""
+        f = self.mining.functions
+        blk = self.read_block()
+        if not self._call_at(f.started(), blk):
+            return None
+        epoch = self._call_at(f.lastOpenedEpoch(), blk)
+        challenge, min_diff, _total, _subs = self._call_at(f.epochState(epoch), blk)
+        end = self.genesis + (epoch + 1) * self.epoch_length
+        jobs = {}
+        for b in beneficiaries:
+            header = job_header(self.chain_id, self.address, epoch, challenge, b, tip_bps)
+            if verified_epoch != epoch and self._call_at(f.jobHeader(epoch, b, tip_bps), blk) != header:
+                raise RuntimeError("contract job header differs from the independent reference computation")
+            jobs[b] = Job(epoch, challenge, min_diff, header, end)
+        return jobs
+
     def now(self) -> int:
         return self.w3.eth.get_block("latest")["timestamp"]
 
