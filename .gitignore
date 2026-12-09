@@ -23,3 +23,9 @@ proofmint-index.db
 # wallet modal build
 wallet/node_modules/
 wallet/test/dev-wallet.js
+
+# miner build
+.venv-build/
+build/
+dist/
+deployments/fork-rehearsal-anvil*.log

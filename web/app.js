@@ -797,28 +797,44 @@
   }
 
   // ------------------------------------------------------------------------------------------- mine
+  const RELEASES = "https://github.com/derivativescalculation/Proofmint/releases/latest";
+  const FAQ = (c) => [
+    ["When does mining start?", `${new Date(c.genesis * 1000).toUTCString().replace("GMT", "UTC")}. The miner can run before that and starts by itself.`],
+    ["How much do I earn?", `Each hour's reward is shared by all miners in proportion to verified work: ${emissionRule(c)}. Miners receive ${c.miningFeeBps ? 100 - c.miningFeeBps / 100 : 100}%. Use the estimate on this page.`],
+    ["Do I need BNB?", "Only a little, in the miner's gas wallet: about 0.00006 BNB per proof and 0.00002 BNB per claim. Your payout wallet needs none."],
+    ["Where do my rewards go?", "To your payout address. The miner claims them every few hours; then withdraw them as PROOF on Portfolio, or keep them as mining lots (NFTs worth 10 PROOF each)."],
+    ["When can I trade?", c.marketOpensAt ? `The marketplace opens ${new Date(c.marketOpensAt * 1000).toUTCString().replace("GMT", "UTC")}, a week after mining starts.` : "Now, on the Trade page."],
+    ["Which GPUs work?", "Most NVIDIA, AMD and Intel GPUs with 4 GB of video memory or more and a current driver. The miner checks memory before it starts."],
+    ["My antivirus warns about the miner", "Unsigned GPU miners are often flagged. The source is public, and the release has SHA-256 checksums so you can verify the file."],
+    ["Is the gas wallet safe?", "It lives in proofminer-gas-wallet.env next to the program and only ever holds a little BNB for fees. Rewards never go to it."],
+  ];
+
   async function mine() {
     const c = st.cfg;
-    const rpc = { 56: "https://bsc-dataseed.bnbchain.org", 97: "https://data-seed-prebsc-1-s1.bnbchain.org:8545" }[c.chainId] || "http://127.0.0.1:8545";
     const code = (txt) => `<pre class="code">${txt}${copyBtn(txt.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"'))}</pre>`;
     return `${head(`Mine ${sym()}`, "Autolykos v2 on your GPU. Every proof is verified on-chain.", "", "Get started")}
       ${c.notice ? `<div class="panel panel-b mt" style="margin:-4px 0 16px;color:var(--warn);font-size:13px">${esc(c.notice)} Mining this deployment costs gas and earns no reward of value.</div>` : ""}
       <div class="cols wide-left">
-        ${panel("Setup", `<div class="panel-b steps">
-          <div class="step"><b>1</b><div><h3>Install</h3>${code(`git clone https://github.com/derivativescalculation/Proofmint
-cd Proofmint
+        <div class="stack">
+        ${panel("Get the miner", `<div class="panel-b">
+          <div class="dl-row">
+            <div><b>ProofMint Miner for Windows</b><span class="muted">One download, no setup tools. Works with NVIDIA, AMD and Intel GPUs (4 GB+).</span></div>
+            <a class="btn primary lg" href="${RELEASES}" target="_blank" rel="noopener">Download <span class="arrow">↓</span></a>
+          </div>
+          <div class="steps" style="margin-top:22px">
+            <div class="step"><b>1</b><div><h3>Unzip and run ProofMint-Miner.exe</h3><p>Check the download against SHA256SUMS.txt on the release page.</p></div></div>
+            <div class="step"><b>2</b><div><h3>Enter your payout address</h3><p>Your own wallet (MetaMask, Trust, OKX…). Rewards go there; it needs no BNB.</p></div></div>
+            <div class="step"><b>3</b><div><h3>Send a little BNB to the gas wallet it shows</h3><p>About 0.005 BNB covers roughly 90 proofs. The gas wallet is created on your PC and only pays network fees.</p></div></div>
+            <div class="step"><b>4</b><div><h3>That's it</h3><p>Mining starts by itself and finished epochs are claimed automatically. Withdraw rewards on <a href="#/portfolio" style="color:var(--accent)">Portfolio</a>.</p></div></div>
+          </div>
+          <details class="more-info"><summary>Linux or from source ↓</summary>${code(`git clone https://github.com/derivativescalculation/Proofmint && cd Proofmint
 pip install -r miner/requirements.txt
-export PYTHONPATH="$PWD:$PWD/miner"`)}</div></div>
-          <div class="step"><b>2</b><div><h3>Check your GPU</h3>${code(`python -m proofminer devices
-python -m proofminer preflight --table-size ${esc(c.tableSize)}
-python -m proofminer selftest`)}</div></div>
-          <div class="step"><b>3</b><div><h3>Mine</h3><p>Use a separate hot wallet with a little BNB for gas as the submitter. Rewards go to the beneficiary.</p>${code(`export PROOFMINT_SUBMITTER_KEY=0x…   <span class="c"># or a .env file</span>
-python -m proofminer --backend auto mine \\
-  --rpc ${esc(rpc)} \\
-  --contract ${esc(c.contracts.ProofMining)} \\
-  --beneficiary YOUR_ADDRESS`)}</div></div>
-          <div class="step"><b>4</b><div><h3>Claim</h3><p>After each epoch closes, claim from <a href="#/portfolio" style="color:var(--accent)">Portfolio</a>.</p></div></div>
+export PYTHONPATH="$PWD:$PWD/miner"
+python -m proofminer selftest        <span class="c"># checks your GPU against the reference</span>
+python -m proofminer.app             <span class="c"># same first-run setup as the Windows app</span>`)}</details>
         </div>`)}
+        ${panel("Questions", `<div class="panel-b faq">${FAQ(c).map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("")}</div>`)}
+        </div>
         <div class="stack">
           ${panel("Parameters", `<div class="panel-b"><dl class="kv">
             <dt>Epoch</dt><dd>${dur(c.epochLength)} + ${dur(c.submissionGrace)} grace</dd>

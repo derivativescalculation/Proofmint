@@ -1,0 +1,8 @@
+{
+  "chainId": 56,
+  "network": "BNB Smart Chain",
+  "rpc": "https://bsc-dataseed.bnbchain.org",
+  "contract": "0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC",
+  "site": "https://proofmint-web-production.up.railway.app",
+  "explorer": "https://bscscan.com"
+}

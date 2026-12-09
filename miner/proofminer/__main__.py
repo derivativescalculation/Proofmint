@@ -156,6 +156,7 @@ class Submitter(threading.Thread):
         self.accepted = self.rejected = self.stale = 0
         self.gas: list[int] = []
         self.busy = False
+        self.on_accept = None  # callback(epoch, beneficiary), set by the auto-claimer
 
     def run(self) -> None:
         while True:
@@ -174,6 +175,8 @@ class Submitter(threading.Thread):
                 if ok:
                     self.accepted += 1
                     self.gas.append(rcpt["gasUsed"])
+                    if self.on_accept:
+                        self.on_accept(job.epoch, beneficiary)
                     log(f"  accepted  epoch {job.epoch} nonce {nonce:#018x} d={difficulty:,} -> {beneficiary[:10]}.. "
                         f"gas {rcpt['gasUsed']:,} tx {_tx(rcpt)}")
                 else:
@@ -185,6 +188,67 @@ class Submitter(threading.Thread):
                 log(f"  REJECTED  epoch {job.epoch} nonce {nonce:#018x}: {exc}")
             finally:
                 self.busy = False
+
+
+class AutoClaimer(threading.Thread):
+    """Claims finished epochs for the beneficiaries, batched (one transaction per beneficiary every
+    `every` seconds), paid by the submitter key. Rewards always go to the beneficiary; claiming only
+    settles them. Knows the epochs this session earned in, plus a one-time scan of recent epochs."""
+
+    def __init__(self, chain, beneficiaries: list[str], plog: ProofLog, every: float, lookback: int = 48):
+        super().__init__(daemon=True)
+        self.chain, self.beneficiaries, self.plog, self.every, self.lookback = chain, beneficiaries, plog, every, lookback
+        self.pending: dict[str, set[int]] = {b: set() for b in beneficiaries}
+        self.lock = threading.Lock()
+        self.claimed_total = 0
+
+    def note(self, epoch: int, beneficiary: str) -> None:
+        with self.lock:
+            self.pending.setdefault(beneficiary, set()).add(epoch)
+
+    def _ready(self, epoch: int) -> bool:
+        c = self.chain
+        return c.now() >= c.genesis + (epoch + 1) * c.epoch_length + c.grace
+
+    def run(self) -> None:
+        try:  # earlier sessions may have left unclaimed epochs
+            for b in self.beneficiaries:
+                for e in self.chain.claimable_epochs(b, lookback=self.lookback):
+                    self.note(e, b)
+        except Exception as exc:
+            log(f"auto-claim: initial scan failed ({exc}); continuing with this session's epochs")
+        while True:
+            time.sleep(min(self.every, 300))
+            self.claim_due()
+
+    def claim_due(self, force: bool = False) -> None:
+        f = self.chain.mining.functions
+        for b in self.beneficiaries:
+            with self.lock:
+                due = sorted(e for e in self.pending.get(b, ()) if self._ready(e))
+            if not due:
+                continue
+            oldest_ready_for = self.chain.now() - (self.chain.genesis + (due[0] + 1) * self.chain.epoch_length + self.chain.grace)
+            if not force and oldest_ready_for < self.every:
+                continue  # batch: wait until the oldest finished epoch has waited `every` seconds
+            ready = set(due)
+            try:
+                due = [e for e in due if not f.claimed(e, b).call()]  # someone may have claimed already
+                if due:
+                    before = self.chain.lots.functions.credited(b).call() if self.chain.lots else self.chain.balance(b)
+                    rcpt = self.chain.claim_many(due, b)
+                    after = self.chain.lots.functions.credited(b).call() if self.chain.lots else self.chain.balance(b)
+                    gained = after - before
+                    self.claimed_total += gained
+                    self.plog.write(kind="claim", account=b, epochs=due, amount=str(gained), tx=_tx(rcpt),
+                                    block=rcpt["blockNumber"], gasUsed=rcpt["gasUsed"], status=rcpt["status"])
+                    where = "credited to your Portfolio (withdraw as PROOF or keep as lots)" if self.chain.lots else "sent to your wallet"
+                    log(f"  claimed   {len(due)} epoch(s) for {b[:10]}..: +{Web3.from_wei(gained, 'ether')} PROOF, {where} "
+                        f"(gas {rcpt['gasUsed']:,}, tx {_tx(rcpt)})")
+                with self.lock:
+                    self.pending[b] -= ready
+            except Exception as exc:
+                log(f"auto-claim for {b[:10]}.. failed, will retry: {exc}")
 
 
 class JobWatcher(threading.Thread):
@@ -349,6 +413,11 @@ def cmd_mine(args) -> None:
     # Memory pre-flight for all tables together (several workers may share one physical GPU).
     require_memory(args, devices[0], chain.table_size * len(devices))
     sub = Submitter(chain, plog)
+    if args.auto_claim:
+        claimer = AutoClaimer(chain, beneficiaries, plog, args.claim_every * 3600)
+        sub.on_accept = claimer.note
+        claimer.start()
+        log(f"auto-claim on: finished epochs are claimed every {args.claim_every:g} h (about $0.01 of gas per claim)")
     sub.start()
     watcher = JobWatcher(chain, beneficiaries, args.tip_bps, plog)
     watcher.start()
@@ -518,6 +587,8 @@ def main() -> None:
             c.add_argument("--duration", type=float, default=0, help="stop after this many seconds (0 = run forever)")
             c.add_argument("--devices", help="devices to mine on: 0 | 0,1 | all | cuda:0,opencl:0 (default: --device)")
             c.add_argument("--status-every", type=float, default=10)
+            c.add_argument("--auto-claim", action="store_true", help="claim finished epochs automatically (submitter pays gas)")
+            c.add_argument("--claim-every", type=float, default=6, help="auto-claim batching interval in hours")
 
     args = p.parse_args()
     args.fn(args)

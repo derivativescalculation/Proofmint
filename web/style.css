@@ -226,6 +226,17 @@ td a:not(.addr):not(.btn):hover { border-color: var(--accent); }
 .ms-why ul { list-style: none; margin: 0 0 20px; padding: 0; display: grid; gap: 8px; }
 .ms-why li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--bg-2); font-size: 13px; }
 .ms-why li span { font-family: var(--mono); color: var(--muted); }
+.dl-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg-2); flex-wrap: wrap; }
+.dl-row > div { display: grid; gap: 4px; }
+.dl-row b { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.dl-row .muted { font-size: 13px; }
+.faq details { border-bottom: 1px solid var(--line-soft); }
+.faq details:last-child { border-bottom: 0; }
+.faq summary { cursor: pointer; list-style: none; padding: 12px 0; font-weight: 500; font-size: 13.5px; display: flex; justify-content: space-between; gap: 12px; }
+.faq summary::after { content: "+"; color: var(--faint); font-family: var(--mono); }
+.faq details[open] summary::after { content: "−"; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq p { margin: 0 0 14px; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .lot-intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 24px; align-items: center; padding: 18px 20px; margin-bottom: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
 .lot-explain b { font-size: 14.5px; font-weight: 550; }
 .lot-explain p { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.55; }

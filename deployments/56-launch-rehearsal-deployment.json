@@ -1,0 +1,68 @@
+{
+  "chainId": 56,
+  "preset": "mainnet-launch",
+  "ProofMining": "0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC",
+  "ProofToken": "0x4E189932E1415b6C6280a1071a11DB06604c8842",
+  "deployer": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6",
+  "txHash": "0xa0aa70b9be0829ab3567364febdd7f4f09b544ff442d9185ae6a99a58987e205",
+  "block": 138259196,
+  "gasUsed": 5820184,
+  "genesis": 1796956338,
+  "config": {
+    "epochLength": "3600",
+    "submissionGrace": "600",
+    "tableSize": "67108864",
+    "initialEpochReward": "500000000000000000000",
+    "halvingInterval": "18446744073709551615",
+    "minDifficultyFloor": "268435456",
+    "targetSubmissions": "200",
+    "startTime": "1796956338",
+    "tokenName": "ProofMint",
+    "tokenSymbol": "PROOF",
+    "lotSize": "10000000000000000000",
+    "feeRecipient": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6",
+    "feeBps": "200",
+    "maxSupply": "21000000000000000000000000",
+    "tierHashrate": [
+      "4500000000",
+      "45000000000"
+    ],
+    "tierReward": [
+      "2000000000000000000000",
+      "20000000000000000000000"
+    ]
+  },
+  "deployedAt": "2026-12-09T02:31:33Z",
+  "MiningLots": "0xcC6A7156569f8B2dbf6F5f6e68E5c7C587704579",
+  "quotes": {
+    "USDT": "0x55d398326f99059fF775485246999027B3197955",
+    "USDC": "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d",
+    "WBNB": "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c"
+  },
+  "Treasury": "0x514318876d0aBe7f64C25Fc8F5d2aC682bcF1b25",
+  "ProofMarket": "0x7a74FEDd0E0eAb40C90Ce7430171021A425b7c39",
+  "LotMarket": "0x89B5d5B3186Bb3F1753E2d13c6fB3Ab0E82681d5",
+  "systemTxs": {
+    "Treasury": {
+      "tx": "0x5912c83db1430dbc9240cc3d88abece87dd785d7203dabb2363f4763e011df58",
+      "block": 138259197,
+      "gasUsed": 1417807
+    },
+    "ProofMarket": {
+      "tx": "0x5a8b3679f00f785f0aa058dbf961022fbf3c317ab68a5aa644eefecee53d94a7",
+      "block": 138259198,
+      "gasUsed": 2110157
+    },
+    "LotMarket": {
+      "tx": "0xb69465f07ba935e980f88b8f6eeb04843fc7784ca09fc60d5fbb12eace22f078",
+      "block": 138259199,
+      "gasUsed": 1929001
+    }
+  },
+  "marketConfig": {
+    "takerFeeBps": 50,
+    "treasuryDelaySeconds": 172800,
+    "minOrderProof": "10000000000000000",
+    "treasuryOwner": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6"
+  }
+}

@@ -16,7 +16,7 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 | A2 | ProofMining hardening (F-1 challenge entropy, F-2 fair-launch start, F-3 domain bounds) | Dev | ✅ |
 | A3 | Mining lots (ERC-721, backed, redeem once, direct withdrawal, provenance) | Dev | ✅ |
 | A4 | Independent auditor incl. lot reconstruction, mutation-tested | Dev | ✅ |
-| A5 | Launch parameters verified in tests (21M cap, 1 h epochs, 300/epoch, halving 35,000) | Dev | ✅ |
+| A5 | Launch parameters verified in tests (21M cap, 1 h epochs, participation tiers 500 / 2,000 / 20,000 per epoch, 2% mining fee) | Dev | ✅ |
 | A6 | Bounded BSC mainnet test run (tPROOF): 31 proofs, replay/duplicate tests, audit OK | Dev | ✅ |
 | A7 | Marketplace invariant suites: ProofMarket escrow conservation, LotMarket escrow/ownership, Treasury reserve accounting | Dev | ✅ (7 invariants, non-vacuous baselines) |
 | A8 | Hostile-token and reentrancy tests for markets (fee-on-transfer and callback tokens are rejected by the whitelist; ERC-721 receiver reentrancy) | Dev | ✅ (5 tests) |
@@ -35,8 +35,8 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 | B4 | GPU pool run (real GPU workers against the pool server) | Dev | ⬜ (after B2 frees the GPU) |
 | B5 | Indexer + public API + analytics/anomaly detection: test and commit | Dev | ✅ (10 integration tests against real chain activity) |
 | B6 | AI mining assistant (Claude API with rule-based fallback; never in the reward path) | Dev | ✅ (rule fallback tested; live Claude answers need E5) |
-| B7 | Windows miner package (PyInstaller), SHA-256 checksums, reproducible build script | Dev | ⬜ |
-| B8 | Linux miner instructions and tests (OpenCL/CUDA) | Dev | ⬜ |
+| B7 | Windows miner package (PyInstaller), SHA-256 checksums, reproducible build script | Dev | ✅ `tools/build_miner.py`; first-run wizard, auto-claim; packaged exe tested end to end on a local chain (GTX 1660 SUPER: proofs accepted, auto-claim paid out, key never printed) |
+| B8 | Linux miner instructions and tests (OpenCL/CUDA) | Dev | 🔄 instructions in docs/MINING.md; not yet run on Linux hardware |
 | B9 | Code-signing certificate for the Windows miner (antivirus false positives) | **Owner** | ⬜ |
 | B10 | Hardware validation: RTX 2060/3060/4070/4090, RX 6600/6800, two or more GPUs in one rig | **Owner** (hardware) / Dev | ⬜ |
 
@@ -47,8 +47,8 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 | C1 | Web app: dashboard, network stats, proof/epoch explorer, miner pages, reward history | Dev | ✅ |
 | C2 | Web app: wallet connect (BSC), account overview, claims, lots (issue/withdraw/redeem/transfer) | Dev | ✅ (browser E2E with an injected test wallet; real wallet extensions still to test, C7) |
 | C3 | Web app: marketplace (PROOF order book, lot listings, any-lot bids, cancel, history) | Dev | ✅ |
-| C4 | Web app: miner download and setup guide, profitability estimator, assistant panel | Dev | ✅ (download links follow B7) |
-| C5 | User guides: mining, pools, lots, marketplace, wallet safety, FAQ, risk disclosures | Dev | ⬜ |
+| C4 | Web app: miner download and setup guide, profitability estimator, assistant panel | Dev | ✅ (download links to the GitHub release) |
+| C5 | User guides: mining, pools, lots, marketplace, wallet safety, FAQ, risk disclosures | Dev | ✅ docs/MINING.md, Mine page FAQ, Risks page |
 | C6 | Terms of use and privacy notice (legal text) | **Owner** + legal | ⬜ |
 | C7 | Manual pass with real wallets (MetaMask, Rabby, Trust/WalletConnect) on BSC testnet or a fork | Dev + Owner | ⬜ |
 
@@ -80,11 +80,11 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 | # | Item | Owner | Status |
 |---|---|---|---|
 | F1 | `deploy_system.py --preset mainnet-launch --launch --confirm-chain 56 --treasury-owner <wallet>`; on-chain bytecode verified | Dev + Owner (signs) | ✅ 2026-12-08, block 138260148 (participation tiers, D-020; replaces the retired first deployment at block 138181164); Sourcify exact match; audit OK (35 checks) |
-| F2 | Publish addresses; indexer, API, web and pool go live; monitoring on | Dev | 🔄 addresses in README, site live on the launch contracts; pool pending (E4) |
+| F2 | Publish addresses; indexer, API, web and pool go live; monitoring on | Dev | ✅ addresses in README, site live on the launch contracts, `tools/launch_watch.py`; no official pool (E4) |
 | F3 | At start time (2026-12-11 02:39:20 UTC): first epoch opened, first proofs accepted, independent audit run | Dev | ⬜ |
 | F4 | After epoch 0 settles: first claims, lot issuance and redemption verified on mainnet | Dev | ⬜ |
 | F5 | Daily independent audit for the first 2 weeks; anomaly alerts reviewed | Dev | ⬜ |
-| F6 | Incident runbook ready (RPC outage, pool outage, miner bug, contract issue: contracts are immutable, so the response is communication plus, if needed, a migration plan) | Dev + Owner | ⬜ |
+| F6 | Incident runbook ready (RPC outage, pool outage, miner bug, contract issue: contracts are immutable, so the response is communication plus, if needed, a migration plan) | Dev + Owner | ✅ docs/RUNBOOK.md, tools/launch_watch.py |
 
 ---
 
@@ -94,6 +94,6 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 2. Audit firm engagement and budget (D1, D2), legal review (D5), bug bounty (D4).
 3. Treasury multisig address (E1) and a launch deployer key on a hardware wallet (E2).
 4. Domain, the Railway project, and a paid BSC RPC with log access (E3).
-5. Official pool decision and host (E4).
+5. ~~Official pool decision and host (E4).~~ Not offered (D-019).
 6. Optional `ANTHROPIC_API_KEY` (E5) and a code-signing certificate (B9).
 7. Launch date and announcement (E8).

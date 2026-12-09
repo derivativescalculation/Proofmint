@@ -74,6 +74,8 @@ These are verified against the contracts by `contracts/test/LaunchParameters.t.s
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Decision log |
 | [docs/DEPLOY_RAILWAY.md](docs/DEPLOY_RAILWAY.md) | Hosting the web app, API and indexer on Railway |
 | [docs/GO_LIVE.md](docs/GO_LIVE.md) | Go-live checklist |
+| [docs/MINING.md](docs/MINING.md) | How to mine: Windows download, Linux, rewards and gas |
+| [docs/RUNBOOK.md](docs/RUNBOOK.md) | Launch-day checks and incident runbook |
 
 ## Layout
 

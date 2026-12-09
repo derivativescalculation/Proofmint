@@ -233,6 +233,9 @@ def test_web_app_end_to_end(chain):
                 assert v["sw"] <= v["w"], f"/{r} overflows at {w}px"
                 assert "Unavailable" not in v["t"] and "Not found" not in v["t"], f"/{r}: {v['t'][:200]}"
         await b.call("Emulation.clearDeviceMetricsOverride")
+        await b.goto("mine")
+        page = await b.js("({dl: [...document.querySelectorAll('main a')].find(a => a.innerText.startsWith('Download'))?.href, faq: document.querySelectorAll('.faq details').length})")
+        assert page["dl"] == "https://github.com/derivativescalculation/Proofmint/releases/latest" and page["faq"] == 8, page
         await b.goto("trade")
         assert await b.js("document.querySelector('#ticket-go').innerText") == "Connect wallet"
 
