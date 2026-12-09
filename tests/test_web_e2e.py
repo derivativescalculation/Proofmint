@@ -6,6 +6,7 @@ Skipped unless anvil, a Chrome/Chromium binary (or $CHROME) and the `websockets`
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import shutil
@@ -236,6 +237,19 @@ def test_web_app_end_to_end(chain):
         await b.goto("mine")
         page = await b.js("({dl: [...document.querySelectorAll('main a')].find(a => a.innerText.startsWith('Download'))?.href, faq: document.querySelectorAll('.faq details').length})")
         assert page["dl"] == "https://github.com/derivativescalculation/Proofmint/releases/latest" and page["faq"] == 8, page
+        # miner dashboard: stat strip, chart, rigs and every tab
+        await b.goto(f"miner/{ALI}")
+        await asyncio.sleep(0.3)
+        dash = await b.js("({rigs: document.querySelectorAll('main tbody tr').length, line: !!document.querySelector('.mchart path.line'), k: [...document.querySelectorAll('.statline .k')].map(e => e.innerText)})")
+        assert dash["rigs"] >= 1 and dash["line"] and dash["k"][0].lower() == "unclaimed", dash
+        if os.environ.get("PROOFMINT_SHOTS"):
+            shot = await b.call("Page.captureScreenshot", format="png", captureBeyondViewport=True)
+            Path(os.environ["PROOFMINT_SHOTS"]).write_bytes(base64.b64decode(shot["data"]))
+        for t in ("proofs", "payouts", "lots"):
+            await b.goto(f"miner/{ALI}/{t}")
+            await asyncio.sleep(0.3)
+            txt = await b.js("document.querySelector('main').innerText")
+            assert "Unavailable" not in txt and "Not found" not in txt, (t, txt[:200])
         await b.goto("trade")
         assert await b.js("document.querySelector('#ticket-go').innerText") == "Connect wallet"
 

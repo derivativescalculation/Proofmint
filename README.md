@@ -6,7 +6,7 @@ GPU proof-of-work mining for **$PROOF**, verified and settled entirely on BNB Sm
 
 - Miners run **Autolykos v2**, a memory-bound GPU algorithm, on their own GPUs (OpenCL on any vendor; CUDA on NVIDIA).
 - Every proof is **verified on-chain** (~1.05–1.12M gas) using BSC's BLAKE2b precompile. No operator, pool or server can mint.
-- Emission is **time-based and capped**: each epoch's fixed reward is split pro rata by verified work.
+- Emission is **capped and grows with participation**: each epoch's reward (500 / 2,000 / 20,000 PROOF by network hashrate) is split pro rata by verified work.
 - Rewards can be taken as PROOF or as **mining lots**: transferable ERC-721 receipts, each fully backed by and redeemable once for a fixed amount of PROOF.
 - Every proof, challenge, claim, lot and mint can be re-derived by an **independent auditor** from public chain data.
 
@@ -38,16 +38,36 @@ fork: [deployments/56-launch-rehearsal.json](deployments/56-launch-rehearsal.jso
 | Area | Status |
 |---|---|
 | Autolykos v2 GPU miner (OpenCL default, CUDA optional, multi-device) | Implemented; OpenCL 47.2 MH/s and CUDA 39.4 MH/s measured on a GTX 1660 SUPER |
-| On-chain proof verification, epochs, emission, claims (`ProofMining`, `ProofToken`) | Implemented; tested; earlier version exercised on BSC mainnet with tPROOF |
-| Mining lots: ERC-721, issuance from verified entitlement, redemption, direct withdrawal (`MiningLots`) | Implemented; tested locally; not deployed |
-| P2P marketplace: PROOF order book (`ProofMarket`), lot listings and any-lot bids (`LotMarket`), fee treasury | Implemented; unit, invariant and reentrancy tests; not deployed |
-| Mining pool with non-custodial Merkle payouts (`pool/`, `PoolPayout`) | Implemented; tested locally |
+| On-chain proof verification, epochs, emission, claims (`ProofMining`, `ProofToken`) | **Deployed on BSC mainnet** (addresses above); tested; an earlier version was exercised on BSC mainnet with tPROOF |
+| Mining lots: ERC-721, issuance from verified entitlement, redemption, direct withdrawal (`MiningLots`) | **Deployed on BSC mainnet**; tested locally and on a mainnet fork |
+| P2P marketplace: PROOF order book (`ProofMarket`), lot listings and any-lot bids (`LotMarket`), fee treasury | **Deployed on BSC mainnet**; unit, invariant and reentrancy tests, mainnet-fork rehearsal. The website opens trading 2026-12-18 |
+| Mining pool with non-custodial Merkle payouts (`pool/`, `PoolPayout`) | Implemented; tested locally; not deployed (no official pool, D-019) |
 | Independent auditor (proofs, challenges, claims, lots, supply) | Implemented; mutation-tested |
 | Indexer, public API, AI mining assistant | Implemented; integration-tested against real chain activity |
 | Web app (`web/`): network, explorer, PROOF order book, lot market, portfolio (claims, lots), mining guide | Implemented; browser end-to-end test (headless Chrome, every action checked on-chain) |
-| Hosting: one container (indexer + API + web) on Railway | Live preview: https://proofmint-web-production.up.railway.app (BNB Chain mainnet *test* deployment, tPROOF, no value) |
+| Hosting: one container (indexer + API + web) on Railway | Live: https://proofmint-web-production.up.railway.app, on the mainnet launch contracts (`/api/config` returns the addresses above) |
+| Windows miner package | [Release v1.0.0](https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.0) with SHA-256 checksums; not code-signed |
 
-## Planned launch parameters
+## What has been tested, and what has not
+
+Tested:
+- Contracts: 116 Foundry tests (unit, fuzz, invariant, reentrancy), Slither, an internal security review.
+- A full-system rehearsal on a fork of BSC mainnet with the exact launch configuration: deploy, GPU mining, claims,
+  lots, both markets, indexer, API, web and the independent audit (`tools/launch_rehearsal.py`).
+- The web app in headless Chrome against a local chain, with every action checked on-chain: connect, claim, lots
+  (issue, withdraw, redeem, send), PROOF orders (market, limit, cancel), lot listings, bids and selling into a bid.
+  The browser wallet there is an injected test wallet, not a real wallet extension.
+- The packaged Windows miner end to end on a local chain: first-run setup, proofs accepted, auto-claim paid out.
+- Live configuration: the site's `/api/config`, the packaged miner and the deployment record name the same contracts.
+  Check it yourself: `curl https://proofmint-web-production.up.railway.app/api/config`.
+
+Not yet tested:
+- Transactions from real wallet apps (MetaMask, Trust, OKX…) against the live contracts. Mining opens on
+  2026-12-11 and trading on 2026-12-18; until then there is no PROOF to claim, lot or trade.
+- GPUs other than a GTX 1660 SUPER, rigs with two or more GPUs, and Linux.
+- An external security audit has not been done.
+
+## Launch parameters
 
 These are verified against the contracts by `contracts/test/LaunchParameters.t.sol`.
 

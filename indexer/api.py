@@ -4,12 +4,13 @@
 
 Endpoints (JSON). Every list item carries its tx hash and block for on-chain traceability.
   GET  /api/config                      chain, contract addresses, emission parameters
+  GET  /api/health                      indexer: contracts it follows, synced block vs chain head, event counts
   GET  /api/network                     current epoch, supply, lots, recent hashrate estimate
   GET  /api/epochs?limit=50             per-epoch work, proofs, miners, hashrate estimate
   GET  /api/epochs/<n>                  one epoch with all its proofs
   GET  /api/proofs?limit=50&miner=0x..  latest proofs ("inscriptions")
   GET  /api/miners?limit=50             leaderboard by work over the last 24 epochs
-  GET  /api/miners/<addr>               proofs, claims, live entitlement, lots and balances
+  GET  /api/miners/<addr>               dashboard: hashrate, earnings, rigs; proofs, claims, lots and balances
   GET  /api/lots/<id>                   lot provenance and history
   GET  /api/market                      open PROOF orders (live), recent trades, lot listings and bids
   GET  /api/anomalies                   monitoring alerts with thresholds
@@ -37,7 +38,7 @@ from web3 import Web3
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from indexer import analytics  # noqa: E402
-from indexer.indexer import ABI, web3  # noqa: E402
+from indexer.indexer import ABI, indexed_contracts, web3  # noqa: E402
 
 WEB = ROOT / "web"
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -106,6 +107,21 @@ class Api:
 
     def db(self):
         return sqlite3.connect(self.db_path)
+
+    def health(self):
+        """Indexer status: which contracts the database holds events for, how far it has synced, and event counts."""
+        with self.db() as db:
+            meta = dict(db.execute("SELECT k, v FROM meta").fetchall())
+            counts = db.execute("SELECT contract, name, COUNT(*), MAX(block) FROM events GROUP BY contract, name").fetchall()
+        head = self.w3.eth.block_number
+        indexed_to = int(meta["last_block"]) if "last_block" in meta else None
+        expected = indexed_contracts(self.system)
+        held = json.loads(meta["contracts"]) if "contracts" in meta else None
+        lag = head - indexed_to if indexed_to is not None else None
+        return {"ok": held == expected and lag is not None and lag < 1200, "chainId": self.cfg["chainId"],
+                "contracts": expected, "databaseContracts": held, "contractsMatch": held == expected,
+                "chainHead": head, "indexedTo": indexed_to, "lagBlocks": lag, "deployBlock": self.system.get("block"),
+                "events": {f"{c}.{n}": {"count": k, "lastBlock": b} for c, n, k, b in counts}}
 
     def cached(self, key: str, ttl: float, fn):
         with self.lock:
@@ -209,19 +225,70 @@ class Api:
 
     def miner(self, addr: str):
         addr = Web3.to_checksum_address(addr)
+        g, L = self.cfg["genesis"], self.cfg["epochLength"]
         with self.db() as db:
+            mine = [p for p in analytics.rows(db, "mining", "ProofInscribed") if p["beneficiary"] == addr]
+            stats = analytics.epoch_stats(db, L)
             claims = [c for c in analytics.rows(db, "mining", "Claimed") if c["account"] == addr]
-            lots_ev = [e for n in ("Credited", "LotIssued", "Withdrawn") for e in analytics.rows(db, "lots", n)
-                       if addr in (e.get("account"), e.get("miner"))] if self.lots else []
-        calls = [self.token.functions.balanceOf(addr)]
+            lots_ev = sorted([dict(e, event=n) for n in ("Credited", "LotIssued", "Withdrawn") for e in analytics.rows(db, "lots", n)
+                              if addr in (e.get("account"), e.get("miner"))], key=lambda e: (e["block"], e["logIndex"])) if self.lots else []
+        net = self.cached("network", 10, self.network)
+        # Epochs with work and no indexed claim: ask the chain what is still owed (0 once claimed).
+        unsettled = sorted({p["epoch"] for p in mine} - {c["epoch"] for c in claims})[-500:]
+        f = self.mining.functions
+        calls = [self.token.functions.balanceOf(addr)] + [f.pendingReward(e, addr) for e in unsettled]
         if self.lots:
             lf = self.lots.functions
             calls += [lf.progress(addr), lf.credited(addr), lf.balanceOf(addr)]
         r = self.batch(calls)
-        out = {"address": addr, "proofs": self.proofs(100, addr), "claims": claims, "proofBalance": str(r[0])}
+        pending, rest = r[1:1 + len(unsettled)], r[1 + len(unsettled):]
+        out = {"address": addr, "proofs": mine[::-1][:100], "claims": claims, "proofBalance": str(r[0])}
         if self.lots:
-            out["lots"] = {"entitlement": str(r[1]), "credited": str(r[2]), "held": r[3], "events": lots_ev}
+            out["lots"] = {"entitlement": str(rest[0]), "credited": str(rest[1]), "held": rest[2], "events": lots_ev}
+        out["stats"] = self._miner_stats(addr, mine, stats, claims, dict(zip(unsettled, pending)), net)
         return out
+
+    def _miner_stats(self, addr, mine, stats, claims, pending, net):
+        """Dashboard figures for one miner. Hashrate is estimated from verified proofs: a proof at difficulty d
+        stands for d expected hashes, so it is exact on average and noisy over short windows."""
+        g, L, grace = self.cfg["genesis"], self.cfg["epochLength"], self.cfg["submissionGrace"]
+        now = net["chainTime"]
+        cur = net["currentEpoch"]
+        work = lambda ps: sum(int(p["difficulty"]) for p in ps)
+        since = lambda sec: [p for p in mine if p["ts"] >= now - sec]
+        span = lambda sec: max(1, min(sec, now - g))
+        last24 = since(86400)
+        series, mine24, net24 = [], 0, 0
+        if cur is not None:
+            for e in range(max(0, cur - 23), cur + 1):
+                st = stats.get(e)
+                w = st["miners"].get(addr, 0) if st else 0
+                mine24, net24 = mine24 + w, net24 + (st["work"] if st else 0)
+                elapsed = L if e < cur else max(L // 6, now - (g + e * L))  # in-progress epoch: work so far over time so far
+                series.append({"epoch": e, "hashrate": w / elapsed, "proofs": sum(1 for p in mine if p["epoch"] == e), "partial": e == cur})
+        settled = lambda e: now >= g + (e + 1) * L + grace
+        unclaimed = {e: v for e, v in pending.items() if v and settled(e)}
+        in_progress = sum(v for e, v in pending.items() if not settled(e))
+        share = mine24 / net24 if net24 else 0
+        reward = int(net.get("currentEpochReward") or 0)
+        rigs = {}
+        for p in mine:
+            k = rigs.setdefault(p["submitter"], {"address": p["submitter"], "proofs24h": 0, "work24h": 0, "proofs": 0, "lastProof": 0})
+            k["proofs"] += 1
+            k["lastProof"] = max(k["lastProof"], p["ts"])
+            if p["ts"] >= now - 86400:
+                k["proofs24h"] += 1
+                k["work24h"] += int(p["difficulty"])
+        rig_list = []
+        for k in sorted(rigs.values(), key=lambda k: -k["lastProof"]):
+            rig_list.append({**k, "work24h": str(k["work24h"]), "hashrate24h": k["work24h"] / span(86400), "active": now - k["lastProof"] <= 2 * L})
+        return {"chainTime": now, "currentEpoch": cur,
+                "hashrate1h": work(since(3600)) / span(3600), "hashrate24h": work(last24) / span(86400),
+                "proofs24h": len(last24), "share24h": share, "lastProof": mine[-1]["ts"] if mine else None,
+                "unclaimed": str(sum(unclaimed.values())), "unclaimedEpochs": len(unclaimed), "inProgress": str(in_progress),
+                "claimedTotal": str(sum(int(c["amount"]) for c in claims)),
+                "estPerDay": str(int(share * reward * (86400 // L) * (10_000 - self.cfg.get("miningFeeBps", 0)) / 10_000)),
+                "series": series, "rigs": rig_list}
 
     def lot(self, lot_id: int):
         lf = self.lots.functions
@@ -368,6 +435,8 @@ def make_handler(api: Api, assistant):
                 route = parts[1] if len(parts) > 1 else ""
                 if route == "config":
                     return self._json(api.cfg)
+                if route == "health":
+                    return self._json(api.cached("health", 5, api.health))
                 if route == "network":
                     return self._json(api.cached("network", 10, api.network))
                 if route == "epochs" and len(parts) == 3:

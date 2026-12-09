@@ -408,15 +408,57 @@
       <div class="mt">${panel("Proofs", proofTable(d.proofs))}</div>`;
   }
 
-  async function minerPage(a) {
+  function minerChart(series) {
+    if (!series.length) return `<div class="mchart"><div class="empty">The chart fills in once mining opens.</div></div>`;
+    const W = 480, H = 150, n = series.length, max = Math.max(...series.map((p) => p.hashrate)) || 1;
+    const x = (i) => (n === 1 ? W / 2 : (i * W) / (n - 1)), y = (v) => H - 4 - (v / max) * (H - 16);
+    const line = series.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.hashrate).toFixed(1)}`).join("");
+    const grid = [0.25, 0.5, 0.75].map((f) => { const g = (H - 4 - f * (H - 16)).toFixed(1); return `<line x1="0" x2="${W}" y1="${g}" y2="${g}"/>`; }).join("");
+    const hit = series.map((p, i) => `<rect x="${(x(i) - W / n / 2).toFixed(1)}" y="0" width="${(W / n).toFixed(1)}" height="${H}"><title>Epoch ${p.epoch}${p.partial ? " (in progress)" : ""}: ${hs(p.hashrate).replace(/<[^>]+>/g, "")}, ${p.proofs} proof${p.proofs === 1 ? "" : "s"}</title></rect>`).join("");
+    return `<div class="mchart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Hashrate by epoch">
+        <defs><linearGradient id="mfill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".28"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+        <g class="grid">${grid}</g><path class="area" d="${line}L${W},${H}L0,${H}Z"/><path class="line" d="${line}"/><g class="hit">${hit}</g></svg>
+      <div class="axis"><span>EPOCH ${series[0].epoch.toLocaleString("en-US")}</span><span>PEAK ${hs(max).replace(/<[^>]+>/g, "")}</span><span>NOW</span></div></div>`;
+  }
+
+  async function minerPage(a, tab = "rigs") {
     if (!E.isAddress(a)) throw new Error("Not an address");
     const m = await api(`miners/${a}`);
-    const s = sym();
-    return `${head(`<span class="mono" style="font-size:18px">${esc(m.address)}</span> ${copyBtn(m.address)}`, isMe(m.address) ? '<a href="#/portfolio">Your address</a>' : "")}
-      <section class="panel statline">${stat("Balance", `${tok(m.proofBalance, 2)} <span class="faint">${s}</span>`)}${stat("Proofs", m.proofs.length)}${stat("Claims", m.claims.length)}
-        ${m.lots ? stat("Entitlement", `${tok(m.lots.entitlement, 2)} <span class="faint">${s}</span>`) + stat("Lots held", m.lots.held) : ""}</section>
-      <div class="cols mt">${panel("Proofs", proofTable(m.proofs))}
-      ${panel("Claims", table(["Epoch", ">Amount", "Tx"], m.claims.slice().reverse().map((c) => [`<a href="#/epoch/${esc(c.epoch)}">${esc(c.epoch)}</a>`, `${tok(c.amount, 2)} ${s}`, tx(c.tx)]), "No claims yet"))}</div>`;
+    const s = sym(), d = m.stats, me = isMe(m.address);
+    const P = (v, dp = 2) => `${tok(v, dp)} <span class="faint">${s}</span>`;
+    const plain = (h) => h.replace(/<[^>]+>/g, "");
+    const pct = (f) => `${(f * 100).toFixed(f && f < 0.001 ? 3 : 1)}%`;
+    const online = d.rigs.filter((r) => r.active).length;
+    const strip = `<section class="panel statline">
+      ${stat("Unclaimed", P(d.unclaimed), d.unclaimedEpochs ? `${d.unclaimedEpochs} epoch${d.unclaimedEpochs > 1 ? "s" : ""} ready${me ? ' · <a href="#/portfolio">claim</a>' : ""}` : "nothing waiting")}
+      ${stat("Hashrate · 1 h", hs(d.hashrate1h), `24 h average ${plain(hs(d.hashrate24h))}`)}
+      ${stat("Proofs · 24 h", d.proofs24h.toLocaleString("en-US"), `${pct(d.share24h)} of network work`)}
+      ${stat("Rigs online", `${online}<span class="faint">/ ${d.rigs.length}</span>`, d.lastProof ? `last proof ${ago(d.lastProof)} ago` : "no proofs yet")}</section>`;
+    const kv = (rows) => `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
+    const overview = kv([
+      ["Hashrate (1 h)", hs(d.hashrate1h)], ["Hashrate (24 h)", hs(d.hashrate24h)], ["Share of network", pct(d.share24h)],
+      ["This epoch (est.)", P(d.inProgress)], ["Est. per day", P(d.estPerDay, 0)], ["Unclaimed", P(d.unclaimed)],
+      ["Total claimed", P(d.claimedTotal)], ["Wallet balance", P(m.proofBalance)],
+      ...(m.lots ? [["Lots held", m.lots.held], ["Lot entitlement", P(m.lots.entitlement)]] : []),
+    ]);
+    const base = `#/miner/${esc(m.address)}`;
+    const tabs = `<div class="tabs">${[["rigs", `Rigs <span class="faint">${d.rigs.length}</span>`], ["proofs", "Proofs"], ["payouts", "Payouts"], ["lots", "Lots"]].map(([k, l]) =>
+      `<a href="${base}${k === "rigs" ? "" : "/" + k}" class="${tab === k ? "on" : ""}">${l}</a>`).join("")}</div>`;
+    let body;
+    if (tab === "proofs") body = proofTable(m.proofs);
+    else if (tab === "payouts") body = table(["Epoch", ">Amount", "Tx", ">Age"], m.claims.slice().reverse().map((c) =>
+      [`<a href="#/epoch/${esc(c.epoch)}">${esc(c.epoch)}</a>`, P(c.amount), tx(c.tx), when(c.ts)]), "No payouts yet. The miner claims finished epochs automatically.");
+    else if (tab === "lots") body = table(["Event", "Lot", ">Amount", "Tx", ">Age"], (m.lots ? m.lots.events : []).slice().reverse().map((e) =>
+      [esc({ Credited: "Credited", LotIssued: "Lot issued", Withdrawn: "Withdrawn" }[e.event] || e.event), e.id !== undefined ? `<a href="#/lot/${esc(e.id)}">#${esc(e.id)}</a>` : "—",
+       e.amount !== undefined ? P(e.amount) : "—", tx(e.tx), when(e.ts)]), "No lot activity yet");
+    else body = table(["Rig (gas wallet)", ">Hashrate · 24 h", ">Proofs · 24 h", ">All proofs", ">Last proof", "Status"], d.rigs.map((r) =>
+      [addr(r.address), hs(r.hashrate24h), r.proofs24h, r.proofs, when(r.lastProof), `<span class="tag${r.active ? " live" : ""}">${r.active ? '<span class="dot live"></span>online' : "idle"}</span>`]),
+      "No rigs yet. Each gas wallet that submits proofs for this address shows up here.");
+    return `${head(`<span class="mono" style="font-size:18px">${esc(m.address)}</span> ${copyBtn(m.address)}`, me ? '<a href="#/portfolio">Your address</a>' : "", "", "Miner")}
+      ${strip}
+      <div class="cols mt">${panel("Overview", `<div class="panel-b">${overview}</div>`)}
+      ${panel("Hashrate", minerChart(d.series), '<span class="faint mono" style="font-size:11px">LAST 24 EPOCHS · FROM VERIFIED PROOFS</span>')}</div>
+      <div class="mt">${tabs}${panel(null, body)}</div>`;
   }
 
   async function lotPage(id) {
@@ -984,7 +1026,7 @@ python -m proofminer.app             <span class="c"># same first-run setup as t
 
   // ------------------------------------------------------------------------------------------- router
   const routes = [
-    [/^$/, overview], [/^explorer(?:\/(proofs|miners))?$/, explorer], [/^epoch\/(\d+)$/, epochPage], [/^miner\/(0x[0-9a-fA-F]{40})$/, minerPage],
+    [/^$/, overview], [/^explorer(?:\/(proofs|miners))?$/, explorer], [/^epoch\/(\d+)$/, epochPage], [/^miner\/(0x[0-9a-fA-F]{40})(?:\/(proofs|payouts|lots))?$/, minerPage],
     [/^lot\/(\d+)$/, lotPage], [/^trade(?:\/(lots))?$/, trade], [/^portfolio$/, portfolio], [/^mine$/, mine], [/^risks$/, risks],
     [/^market$/, () => { location.hash = "#/trade"; return ""; }], [/^account$/, () => { location.hash = "#/portfolio"; return ""; }],
   ];
@@ -1122,6 +1164,6 @@ python -m proofminer.app             <span class="c"># same first-run setup as t
     render();
     refreshChip();
     setInterval(tick, 1000);
-    setInterval(() => { refreshChip(); if (location.hash.replace(/^#\/?/, "") === "") render(); }, 20000);
+    setInterval(() => { refreshChip(); const h = location.hash.replace(/^#\/?/, ""); if (h === "" || h.startsWith("miner/")) softRender(); }, 20000);
   })();
 })();

@@ -40,6 +40,10 @@ CONTRACTS = {
 SYSTEM_KEYS = {"mining": "ProofMining", "token": "ProofToken", "lots": "MiningLots", "market": "ProofMarket", "lotmarket": "LotMarket"}
 
 
+def indexed_contracts(system: dict) -> dict:
+    return {key: Web3.to_checksum_address(system[name]) for key, name in SYSTEM_KEYS.items() if system.get(name)}
+
+
 def web3(url: str) -> Web3:
     w3 = Web3(Web3.HTTPProvider(url, request_kwargs={"timeout": 60}))
     w3.middleware_onion.inject(ExtraDataToPOAMiddleware, layer=0)
@@ -70,6 +74,13 @@ class Indexer:
             abi = json.loads((ABI / f"{abi_name}.json").read_text())
             self.contracts[key] = [w.eth.contract(Web3.to_checksum_address(addr), abi=abi) for w in log_w3s], events
         self.block_ts: dict[int, int] = {}
+        # A database belongs to one deployment: refuse to mix events from different contracts in it.
+        ident = indexed_contracts(system)
+        row = self.db.execute("SELECT v FROM meta WHERE k='contracts'").fetchone()
+        if row and json.loads(row[0]) != ident:
+            raise SystemExit(f"{db_path} was built for other contracts ({row[0]}); use a new database for this deployment")
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO meta VALUES ('contracts', ?)", (json.dumps(ident, sort_keys=True),))
 
     def last(self) -> int:
         row = self.db.execute("SELECT v FROM meta WHERE k='last_block'").fetchone()

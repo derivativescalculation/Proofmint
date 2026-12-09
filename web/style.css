@@ -226,6 +226,14 @@ td a:not(.addr):not(.btn):hover { border-color: var(--accent); }
 .ms-why ul { list-style: none; margin: 0 0 20px; padding: 0; display: grid; gap: 8px; }
 .ms-why li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--bg-2); font-size: 13px; }
 .ms-why li span { font-family: var(--mono); color: var(--muted); }
+.mchart { padding: 16px 18px 12px; }
+.mchart svg { display: block; width: 100%; height: 170px; overflow: visible; }
+.mchart .grid line { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.mchart .area { fill: url(#mfill); }
+.mchart .line { fill: none; stroke: var(--accent); stroke-width: 1.75; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.mchart .hit rect { fill: transparent; }
+.mchart .hit rect:hover { fill: var(--accent-soft); }
+.mchart .axis { display: flex; justify-content: space-between; font: 500 10.5px var(--mono); color: var(--faint); margin-top: 8px; letter-spacing: .04em; }
 .dl-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg-2); flex-wrap: wrap; }
 .dl-row > div { display: grid; gap: 4px; }
 .dl-row b { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }

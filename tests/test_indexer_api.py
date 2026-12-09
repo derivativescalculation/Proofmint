@@ -101,7 +101,7 @@ def env(tmp_path_factory, monkeypatch_module=None):
     srv = ThreadingHTTPServer(("127.0.0.1", http_port), make_handler(api, answer))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield {"w3": w3, "base": f"http://127.0.0.1:{http_port}", "m": m, "lots": lots, "tok": tok,
-           "alice": alice.address, "bob": bob.address, "rpc": rpc, "sysrec": sysrec, "lotm": lotm}
+           "alice": alice.address, "bob": bob.address, "rpc": rpc, "sysrec": sysrec, "lotm": lotm, "db": db}
     srv.shutdown()
     proc.terminate()
 
@@ -143,6 +143,31 @@ def test_miner_lots_and_leaderboard(env):
     lot = get(env, "/api/lots/1")
     assert lot["miner"] == env["alice"] and lot["owner"] == env["alice"] and not lot["redeemed"]
     assert all(_tx_ok(env["w3"], h["tx"]) for h in lot["history"])
+
+
+def test_miner_dashboard_matches_chain(env):
+    m, alice = env["m"].functions, env["alice"]
+    d = get(env, f"/api/miners/{alice}")["stats"]
+    proofs = get(env, f"/api/proofs?miner={alice}")
+    # rigs are the gas wallets that really submitted alice's proofs, and their counts add up
+    assert sum(r["proofs"] for r in d["rigs"]) == len(proofs) == 3
+    assert {r["address"] for r in d["rigs"]} == {p["submitter"] for p in proofs}
+    # unclaimed + in progress is exactly what the contract still owes alice
+    owed = sum(m.pendingReward(e, alice).call() for e in {p["epoch"] for p in proofs})
+    assert int(d["unclaimed"]) + int(d["inProgress"]) == owed
+    claims = get(env, f"/api/miners/{alice}")["claims"]
+    assert int(d["claimedTotal"]) == sum(int(c["amount"]) for c in claims)
+    assert 0 <= d["share24h"] <= 1 and d["hashrate24h"] >= 0 and d["lastProof"] == max(p["ts"] for p in proofs)
+
+
+def test_health_reports_indexed_contracts(env):
+    h = get(env, "/api/health")
+    assert h["ok"] and h["contractsMatch"] and h["contracts"]["mining"] == env["m"].address
+    assert h["indexedTo"] <= h["chainHead"] and h["events"]["mining.ProofInscribed"]["count"] == 4
+    # the database refuses to be reused for a different deployment
+    other = dict(env["sysrec"], ProofMining="0x000000000000000000000000000000000000dEaD")
+    with pytest.raises(SystemExit, match="other contracts"):
+        Indexer(env["rpc"], other, env["db"], [], step=500, confirmations=0)
 
 
 def test_market_view(env):

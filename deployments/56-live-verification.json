@@ -1,0 +1,473 @@
+{
+  "verifiedAt": "2026-12-09T05:16:13Z",
+  "chainId": 56,
+  "rpc": "https://bsc-dataseed.bnbchain.org",
+  "site": "https://proofmint-web-production.up.railway.app",
+  "system": "deployments\\56-system.json",
+  "block": 138281169,
+  "result": "OK",
+  "checks": [
+    {
+      "group": "code",
+      "check": "ProofMining has contract code",
+      "ok": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "group": "code",
+      "check": "ProofToken has contract code",
+      "ok": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "group": "code",
+      "check": "MiningLots has contract code",
+      "ok": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "group": "code",
+      "check": "Treasury has contract code",
+      "ok": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "group": "code",
+      "check": "ProofMarket has contract code",
+      "ok": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "group": "code",
+      "check": "LotMarket has contract code",
+      "ok": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "group": "creation",
+      "check": "ProofMining created by the recorded tx",
+      "ok": true,
+      "actual": "0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC",
+      "expected": "0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC"
+    },
+    {
+      "group": "creation",
+      "check": "ProofMining tx sent by the deployer",
+      "ok": true,
+      "actual": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6",
+      "expected": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6"
+    },
+    {
+      "group": "creation",
+      "check": "Treasury created by the recorded tx",
+      "ok": true,
+      "actual": "0x514318876d0aBe7f64C25Fc8F5d2aC682bcF1b25",
+      "expected": "0x514318876d0aBe7f64C25Fc8F5d2aC682bcF1b25"
+    },
+    {
+      "group": "creation",
+      "check": "Treasury tx sent by the deployer",
+      "ok": true,
+      "actual": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6",
+      "expected": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6"
+    },
+    {
+      "group": "creation",
+      "check": "ProofMarket created by the recorded tx",
+      "ok": true,
+      "actual": "0x7a74FEDd0E0eAb40C90Ce7430171021A425b7c39",
+      "expected": "0x7a74FEDd0E0eAb40C90Ce7430171021A425b7c39"
+    },
+    {
+      "group": "creation",
+      "check": "ProofMarket tx sent by the deployer",
+      "ok": true,
+      "actual": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6",
+      "expected": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6"
+    },
+    {
+      "group": "creation",
+      "check": "LotMarket created by the recorded tx",
+      "ok": true,
+      "actual": "0x89B5d5B3186Bb3F1753E2d13c6fB3Ab0E82681d5",
+      "expected": "0x89B5d5B3186Bb3F1753E2d13c6fB3Ab0E82681d5"
+    },
+    {
+      "group": "creation",
+      "check": "LotMarket tx sent by the deployer",
+      "ok": true,
+      "actual": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6",
+      "expected": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6"
+    },
+    {
+      "group": "wiring",
+      "check": "ProofMining.token = ProofToken",
+      "ok": true,
+      "actual": "0x4E189932E1415b6C6280a1071a11DB06604c8842",
+      "expected": "0x4E189932E1415b6C6280a1071a11DB06604c8842"
+    },
+    {
+      "group": "wiring",
+      "check": "ProofToken.minter = ProofMining (only minter)",
+      "ok": true,
+      "actual": "0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC",
+      "expected": "0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC"
+    },
+    {
+      "group": "wiring",
+      "check": "ProofMining.lots = MiningLots",
+      "ok": true,
+      "actual": "0xcC6A7156569f8B2dbf6F5f6e68E5c7C587704579",
+      "expected": "0xcC6A7156569f8B2dbf6F5f6e68E5c7C587704579"
+    },
+    {
+      "group": "wiring",
+      "check": "MiningLots.mining = ProofMining",
+      "ok": true,
+      "actual": "0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC",
+      "expected": "0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC"
+    },
+    {
+      "group": "wiring",
+      "check": "MiningLots.token = ProofToken",
+      "ok": true,
+      "actual": "0x4E189932E1415b6C6280a1071a11DB06604c8842",
+      "expected": "0x4E189932E1415b6C6280a1071a11DB06604c8842"
+    },
+    {
+      "group": "wiring",
+      "check": "ProofMarket.proof = ProofToken",
+      "ok": true,
+      "actual": "0x4E189932E1415b6C6280a1071a11DB06604c8842",
+      "expected": "0x4E189932E1415b6C6280a1071a11DB06604c8842"
+    },
+    {
+      "group": "wiring",
+      "check": "ProofMarket.feeRecipient = Treasury",
+      "ok": true,
+      "actual": "0x514318876d0aBe7f64C25Fc8F5d2aC682bcF1b25",
+      "expected": "0x514318876d0aBe7f64C25Fc8F5d2aC682bcF1b25"
+    },
+    {
+      "group": "wiring",
+      "check": "LotMarket.lots = MiningLots",
+      "ok": true,
+      "actual": "0xcC6A7156569f8B2dbf6F5f6e68E5c7C587704579",
+      "expected": "0xcC6A7156569f8B2dbf6F5f6e68E5c7C587704579"
+    },
+    {
+      "group": "wiring",
+      "check": "LotMarket.feeRecipient = Treasury",
+      "ok": true,
+      "actual": "0x514318876d0aBe7f64C25Fc8F5d2aC682bcF1b25",
+      "expected": "0x514318876d0aBe7f64C25Fc8F5d2aC682bcF1b25"
+    },
+    {
+      "group": "wiring",
+      "check": "Treasury.owner = treasury owner",
+      "ok": true,
+      "actual": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6",
+      "expected": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6"
+    },
+    {
+      "group": "wiring",
+      "check": "ProofMining.feeRecipient = treasury owner",
+      "ok": true,
+      "actual": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6",
+      "expected": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6"
+    },
+    {
+      "group": "wiring",
+      "check": "ProofMarket quote tokens = USDT, USDC, WBNB",
+      "ok": true,
+      "actual": [
+        "0x55d398326f99059fF775485246999027B3197955",
+        "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d",
+        "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c"
+      ],
+      "expected": [
+        "0x55d398326f99059fF775485246999027B3197955",
+        "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d",
+        "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c"
+      ]
+    },
+    {
+      "group": "wiring",
+      "check": "LotMarket quote tokens = USDT, USDC, WBNB",
+      "ok": true,
+      "actual": [
+        "0x55d398326f99059fF775485246999027B3197955",
+        "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d",
+        "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c"
+      ],
+      "expected": [
+        "0x55d398326f99059fF775485246999027B3197955",
+        "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d",
+        "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c"
+      ]
+    },
+    {
+      "group": "parameters",
+      "check": "ProofMining.genesis",
+      "ok": true,
+      "actual": 1796956760,
+      "expected": 1796956760
+    },
+    {
+      "group": "parameters",
+      "check": "ProofMining.epochLength",
+      "ok": true,
+      "actual": 3600,
+      "expected": 3600
+    },
+    {
+      "group": "parameters",
+      "check": "ProofMining.submissionGrace",
+      "ok": true,
+      "actual": 600,
+      "expected": 600
+    },
+    {
+      "group": "parameters",
+      "check": "ProofMining.tableSize",
+      "ok": true,
+      "actual": 67108864,
+      "expected": 67108864
+    },
+    {
+      "group": "parameters",
+      "check": "ProofMining.initialEpochReward",
+      "ok": true,
+      "actual": 500000000000000000000,
+      "expected": 500000000000000000000
+    },
+    {
+      "group": "parameters",
+      "check": "ProofMining.halvingInterval",
+      "ok": true,
+      "actual": 18446744073709551615,
+      "expected": 18446744073709551615
+    },
+    {
+      "group": "parameters",
+      "check": "ProofMining.minDifficultyFloor",
+      "ok": true,
+      "actual": 268435456,
+      "expected": 268435456
+    },
+    {
+      "group": "parameters",
+      "check": "ProofMining.targetSubmissions",
+      "ok": true,
+      "actual": 200,
+      "expected": 200
+    },
+    {
+      "group": "parameters",
+      "check": "ProofMining.feeBps",
+      "ok": true,
+      "actual": 200,
+      "expected": 200
+    },
+    {
+      "group": "parameters",
+      "check": "ProofMining.maxSupply",
+      "ok": true,
+      "actual": 21000000000000000000000000,
+      "expected": 21000000000000000000000000
+    },
+    {
+      "group": "parameters",
+      "check": "ProofMining.tiers",
+      "ok": true,
+      "actual": [
+        [
+          4500000000,
+          45000000000
+        ],
+        [
+          2000000000000000000000,
+          20000000000000000000000
+        ]
+      ],
+      "expected": [
+        [
+          4500000000,
+          45000000000
+        ],
+        [
+          2000000000000000000000,
+          20000000000000000000000
+        ]
+      ]
+    },
+    {
+      "group": "parameters",
+      "check": "ProofToken name / symbol / decimals",
+      "ok": true,
+      "actual": [
+        "ProofMint",
+        "PROOF",
+        18
+      ],
+      "expected": [
+        "ProofMint",
+        "PROOF",
+        18
+      ]
+    },
+    {
+      "group": "parameters",
+      "check": "ProofToken.cap = ProofMining.maxSupply",
+      "ok": true,
+      "actual": 21000000000000000000000000,
+      "expected": 21000000000000000000000000
+    },
+    {
+      "group": "parameters",
+      "check": "MiningLots.lotSize",
+      "ok": true,
+      "actual": 10000000000000000000,
+      "expected": 10000000000000000000
+    },
+    {
+      "group": "parameters",
+      "check": "ProofMarket.takerFeeBps",
+      "ok": true,
+      "actual": 50,
+      "expected": 50
+    },
+    {
+      "group": "parameters",
+      "check": "ProofMarket.minOrderAmount",
+      "ok": true,
+      "actual": 10000000000000000,
+      "expected": 10000000000000000
+    },
+    {
+      "group": "parameters",
+      "check": "LotMarket.takerFeeBps",
+      "ok": true,
+      "actual": 50,
+      "expected": 50
+    },
+    {
+      "group": "parameters",
+      "check": "Treasury.delay",
+      "ok": true,
+      "actual": 172800,
+      "expected": 172800
+    },
+    {
+      "group": "source",
+      "check": "ProofMining Sourcify runtime match",
+      "ok": true,
+      "actual": "exact_match",
+      "expected": "exact_match"
+    },
+    {
+      "group": "source",
+      "check": "ProofToken Sourcify runtime match",
+      "ok": true,
+      "actual": "exact_match",
+      "expected": "exact_match"
+    },
+    {
+      "group": "source",
+      "check": "MiningLots Sourcify runtime match",
+      "ok": true,
+      "actual": "exact_match",
+      "expected": "exact_match"
+    },
+    {
+      "group": "source",
+      "check": "Treasury Sourcify runtime match",
+      "ok": true,
+      "actual": "exact_match",
+      "expected": "exact_match"
+    },
+    {
+      "group": "source",
+      "check": "ProofMarket Sourcify runtime match",
+      "ok": true,
+      "actual": "exact_match",
+      "expected": "exact_match"
+    },
+    {
+      "group": "source",
+      "check": "LotMarket Sourcify runtime match",
+      "ok": true,
+      "actual": "exact_match",
+      "expected": "exact_match"
+    },
+    {
+      "group": "site",
+      "check": "/api/config names ProofMining",
+      "ok": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "group": "site",
+      "check": "/api/config names ProofToken",
+      "ok": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "group": "site",
+      "check": "/api/config names MiningLots",
+      "ok": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "group": "site",
+      "check": "/api/config names Treasury",
+      "ok": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "group": "site",
+      "check": "/api/config names ProofMarket",
+      "ok": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "group": "site",
+      "check": "/api/config names LotMarket",
+      "ok": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "group": "site",
+      "check": "/api/config chainId",
+      "ok": true,
+      "actual": 56,
+      "expected": 56
+    },
+    {
+      "group": "site",
+      "check": "/api/config genesis",
+      "ok": true,
+      "actual": 1796956760,
+      "expected": 1796956760
+    },
+    {
+      "group": "site",
+      "check": "/api/config names no retired contract",
+      "ok": true,
+      "actual": [],
+      "expected": []
+    }
+  ]
+}

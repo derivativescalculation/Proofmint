@@ -1,8 +1,8 @@
 # Hosting on Railway
 
-**Live preview:** https://proofmint-web-production.up.railway.app. It runs Railway project `proofmint`, service
-`proofmint-web`, and shows the BNB Chain mainnet *test* deployment (tPROOF, `deployments/56-preview-system.json`).
-It moves to the launch contracts after the audit by changing `PROOFMINT_SYSTEM_FILE` and redeploying.
+**Live:** https://proofmint-web-production.up.railway.app. It runs Railway project `proofmint`, service
+`proofmint-web`, on the BSC mainnet launch contracts (`deployments/56-system.json`). The earlier tPROOF preview
+(`deployments/56-preview-system.json`) is no longer served.
 
 ProofMint's public site runs on [Railway](https://railway.com). One service serves the web app, the
 public API and the indexer from a single container. The service only reads the chain: it never holds a
@@ -19,9 +19,9 @@ The repository root holds the files Railway uses:
 - `railway.json` sets the Dockerfile builder, the start command, a health check on `/api/config` and the restart policy.
 - `.dockerignore` keeps `.env`, keys, contracts, tests and local databases out of the image.
 
-The preview runs with:
+The live service runs with:
 `PROOFMINT_RPC=https://bsc-dataseed.bnbchain.org`, `PROOFMINT_LOGS_RPC=https://bsc-rpc.publicnode.com`,
-`PROOFMINT_STEP=5000`, `PROOFMINT_SYSTEM_FILE=deployments/56-preview-system.json`, `PROOFMINT_DB=/data/proofmint-index.db`,
+`PROOFMINT_STEP=5000`, `PROOFMINT_SYSTEM_FILE=deployments/56-system.json`, `PROOFMINT_DB=/data/proofmint-launch-v2.db`,
 `RAILWAY_RUN_UID=0`, and a volume at `/data`.
 
 On Windows, set variables containing `/` paths from PowerShell or the dashboard. Git Bash rewrites `/data/...` into a

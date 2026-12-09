@@ -68,7 +68,7 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 |---|---|---|---|
 | E1 | Treasury owner | **Owner** | ✅ hot wallet 0x2309…7bb6 (owner's choice; a Safe was recommended) |
 | E2 | Launch deployer: fresh hardware-wallet or Safe-controlled key (not the `.env` test key), funded with ~0.02 BNB | **Owner** | ⬜ |
-| E3 | Hosting on **Railway** (decided): one service runs indexer + API + web (`Dockerfile`, `railway.json`, docs/DEPLOY_RAILWAY.md); domain; production RPC with log access (paid provider) | **Owner** (domain, paid RPC) / Dev | 🔄 live preview on Railway (https://proofmint-web-production.up.railway.app, tPROOF test deployment); custom domain and paid RPC pending |
+| E3 | Hosting on **Railway** (decided): one service runs indexer + API + web (`Dockerfile`, `railway.json`, docs/DEPLOY_RAILWAY.md); domain; production RPC with log access (paid provider) | **Owner** (domain, paid RPC) / Dev | 🔄 live on Railway (https://proofmint-web-production.up.railway.app) on the launch contracts (`PROOFMINT_SYSTEM_FILE=deployments/56-system.json`, verified 2026-12-09); custom domain and paid RPC pending |
 | E4 | Official pool | **Owner** | ✅ not offered: no team-funded gas (D-019); pools and relayers are permissionless |
 | E5 | `ANTHROPIC_API_KEY` and spending limit for the assistant (optional; rule-based fallback otherwise) | **Owner** | ⬜ |
 | E6 | Source verification on BscScan (API key) / Sourcify for every contract | Dev | ✅ Sourcify exact match for all 6 (`tools/verify_sources.py`); BscScan badge needs a BscScan API key |
