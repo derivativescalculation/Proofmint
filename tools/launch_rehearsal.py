@@ -77,6 +77,7 @@ def main() -> None:
     ap.add_argument("--treasury-owner", required=True)
     ap.add_argument("--mine-seconds", type=int, default=240)
     ap.add_argument("--backend", default="cuda")
+    ap.add_argument("--name", default="56-launch-rehearsal", help="output file prefix under deployments/")
     a = ap.parse_args()
 
     w3 = Web3(Web3.HTTPProvider(a.rpc, request_kwargs={"timeout": 120}))
@@ -145,7 +146,7 @@ def main() -> None:
     send(w3, dep, m.openEpoch(), "openEpoch")
     env = dict(os.environ, PYTHONPATH=f"{ROOT}{os.pathsep}{ROOT / 'miner'}", PROOFMINT_SUBMITTER_KEY=key)
     py = str(ROOT / ".venv-cuda/Scripts/python.exe") if a.backend == "cuda" else sys.executable
-    log = ROOT / "deployments/56-launch-rehearsal-miner.log"
+    log = ROOT / f"deployments/{a.name}-miner.log"
     with log.open("w") as fh:
         subprocess.run([py, "-W", "ignore", "-u", "-m", "proofminer", "--backend", a.backend, "mine", "--rpc", a.rpc,
                         "--contract", rec["ProofMining"], "--beneficiary", f"{owner},{buyer.address}", "--block-tag", "latest", "--submissions-per-epoch", "60",
@@ -239,7 +240,7 @@ def main() -> None:
           and api.lots_owned(owner)["lots"] == [3] and api.lot(2)["redeemed"] and api.lot(1)["redeemed"])
     mv = api.market_view()
     check("API market view: open order and trades", len(mv["trades"]) == 1 and len(mv["orders"]) == 1 and len(mv["lotSales"]) == 1)
-    dep_file = ROOT / "deployments/56-launch-rehearsal-deployment.json"
+    dep_file = ROOT / f"deployments/{a.name}-deployment.json"
     dep_file.write_text(json.dumps(rec, indent=2, default=str))
     audit = subprocess.run([sys.executable, "-m", "reference.audit", "--rpc", a.rpc, "--contract", rec["ProofMining"],
                             "--deployment", str(dep_file)], cwd=ROOT, capture_output=True, text=True)
@@ -249,7 +250,7 @@ def main() -> None:
 
     report["finishedAt"] = time.time()
     report["gasTotal"] = sum(t["gas"] for t in report["tx"])
-    (ROOT / "deployments/56-launch-rehearsal.json").write_text(json.dumps(report, indent=2, default=str))
+    (ROOT / f"deployments/{a.name}.json").write_text(json.dumps(report, indent=2, default=str))
     print(f"\nREHEARSAL PASSED: {len(report['checks'])} checks, {proofs} GPU proofs; deployment addresses on the fork:")
     print(json.dumps(report["deployment"], indent=2))
 
