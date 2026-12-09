@@ -1,13 +1,13 @@
 {
   "chainId": 56,
   "preset": "mainnet-launch",
-  "ProofMining": "0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC",
-  "ProofToken": "0x4E189932E1415b6C6280a1071a11DB06604c8842",
+  "ProofMining": "0x16D3Ff46e0F4E86D0f9Fe83565218173Fcb2D94C",
+  "ProofToken": "0xeC9b781D0975A9c578E8409Aa22707fd8ae2a5F5",
   "deployer": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6",
-  "txHash": "0x15709981e7735f453cf830df44011e54b8ed9c554bec0f8df277368f8136662b",
-  "block": 138260148,
-  "gasUsed": 5820184,
-  "genesis": 1796956760,
+  "txHash": "0xac3f9b0d0449524461f3694113086d89d121fa9dcc299088cb4e27ed6897f88a",
+  "block": 138292184,
+  "gasUsed": 5827341,
+  "genesis": 1797129560,
   "config": {
     "epochLength": "3600",
     "submissionGrace": "600",
@@ -16,7 +16,7 @@
     "halvingInterval": "18446744073709551615",
     "minDifficultyFloor": "268435456",
     "targetSubmissions": "200",
-    "startTime": "1796956760",
+    "startTime": "1797129560",
     "tokenName": "ProofMint",
     "tokenSymbol": "PROOF",
     "lotSize": "10000000000000000000",
@@ -32,31 +32,31 @@
       "20000000000000000000000"
     ]
   },
-  "deployedAt": "2026-12-09T02:38:35Z",
-  "MiningLots": "0xcC6A7156569f8B2dbf6F5f6e68E5c7C587704579",
+  "deployedAt": "2026-12-09T06:39:13Z",
+  "MiningLots": "0x342757Db70CA2538a0136a683c13d5b267384408",
   "quotes": {
     "USDT": "0x55d398326f99059fF775485246999027B3197955",
     "USDC": "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d",
     "WBNB": "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c"
   },
-  "Treasury": "0x514318876d0aBe7f64C25Fc8F5d2aC682bcF1b25",
-  "ProofMarket": "0x7a74FEDd0E0eAb40C90Ce7430171021A425b7c39",
-  "LotMarket": "0x89B5d5B3186Bb3F1753E2d13c6fB3Ab0E82681d5",
+  "Treasury": "0xEF620044202e8d5Bf14e5B5B1814364BdC6d2199",
+  "ProofMarket": "0x736a402fAAB906cd1313Ce21D724781570BcbdE3",
+  "LotMarket": "0x1eefaBC488E27dF0B2C8293c767F73Fe63B0740C",
   "systemTxs": {
     "Treasury": {
-      "tx": "0x0ca11d815f84a19ee983407f40bee360bd2d6c344576066cae9ad7c8c42c48c9",
-      "block": 138260172,
+      "tx": "0x4c74575b6b218b7d9f33231f4b96ccf44acf0d3f01972536834be0a56cfbe2c9",
+      "block": 138292208,
       "gasUsed": 1417807
     },
     "ProofMarket": {
-      "tx": "0xdb0d022d9b97cab6bb6992439d2f95e2f7af100df09b7df021eb852869c27333",
-      "block": 138260183,
-      "gasUsed": 2110157
+      "tx": "0x9e04e950cde09fc0e803d4c4613abcb5605fea6f8013704a0bf56889361ce7b1",
+      "block": 138292221,
+      "gasUsed": 2110145
     },
     "LotMarket": {
-      "tx": "0xdb6be4aca27bb76acf984b9e5f2f546fb2b54c7dd8550a07be1aba9726f10145",
-      "block": 138260195,
-      "gasUsed": 1929001
+      "tx": "0x619ed287c7640178796962adf68195393c334b9491964cbb7adc31ebad39d4cf",
+      "block": 138292234,
+      "gasUsed": 1928989
     }
   },
   "marketConfig": {
@@ -65,5 +65,5 @@
     "minOrderProof": "10000000000000000",
     "treasuryOwner": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6"
   },
-  "marketOpensAt": 1797561560
+  "marketOpensAt": 1797734360
 }

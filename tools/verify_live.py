@@ -85,6 +85,8 @@ def main() -> None:
                  ("halvingInterval", int(c["halvingInterval"])), ("minDifficultyFloor", int(c["minDifficultyFloor"])),
                  ("targetSubmissions", int(c["targetSubmissions"])), ("feeBps", int(c["feeBps"])), ("maxSupply", int(c["maxSupply"]))):
         check("parameters", f"ProofMining.{k}", getattr(m, k)().call(), v)
+    from web3 import Web3 as _W
+    check("parameters", "job format v2 (header commits to the difficulty)", bytes(m.JOB_TAG().call()), _W.keccak(text="ProofMint.v2.job"))
     hr, rw = m.tiers().call()
     check("parameters", "ProofMining.tiers", [list(hr), list(rw)], [[int(x) for x in c["tierHashrate"]], [int(x) for x in c["tierReward"]]])
     check("parameters", "ProofToken name / symbol / decimals", [tok.name().call(), tok.symbol().call(), tok.decimals().call()], [c["tokenName"], c["tokenSymbol"], 18])
@@ -112,11 +114,10 @@ def main() -> None:
             check("site", f"/api/config names {n}", rec[n].lower() in flat, True)
         check("site", "/api/config chainId", live["chainId"], rec["chainId"])
         check("site", "/api/config genesis", live["genesis"], int(c["startTime"]))
-        retired = ROOT / "deployments/56-system-retired-v1.json"
-        if retired.exists():
+        for retired in sorted(ROOT.glob("deployments/56-system-retired-*.json")):
             old = json.loads(retired.read_text())
-            stale = [n for n in names if isinstance(old.get(n), str) and old[n].lower() in flat]
-            check("site", "/api/config names no retired contract", stale, [])
+            stale = [n for n in names if isinstance(old.get(n), str) and old[n].lower() in flat and old[n].lower() != rec[n].lower()]
+            check("site", f"/api/config names no contract from {retired.stem}", stale, [])
     except Exception as exc:
         check("site", "/api/config reachable", f"error: {exc}", "ok")
 
