@@ -859,3 +859,18 @@ def test_packaged_app_passes_max_temp_and_duty_from_config():
     assert '"--max-temp"' in src and 'cfg.get("maxTemp", 83)' in src
     assert '"--duty"' in src and 'cfg.get("duty", 1.0)' in src
 
+
+def test_dashboard_lines_name_the_page_and_the_wallet_to_connect():
+    lines = cli.dashboard_lines(SimpleNamespace(dashboard="https://site.example/", beneficiary=f"{ALICE}"))
+    assert lines[0] == f"dashboard: https://site.example/#/miner/{ALICE}"
+    assert f"connect your payout wallet {ALICE}" in lines[1] and "refill gas" in lines[1]
+    assert cli.dashboard_lines(SimpleNamespace(dashboard="", beneficiary=ALICE)) == []
+    assert cli.dashboard_lines(None) == []
+
+
+def test_packaged_app_shows_the_dashboard_and_passes_it_to_the_miner():
+    import inspect
+    from proofminer import app
+    src = inspect.getsource(app.main)
+    assert '"--dashboard", LAUNCH["site"]' in src and "Your dashboard" in src and "Connect wallet" in src
+

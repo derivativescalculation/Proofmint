@@ -481,3 +481,13 @@ def test_health_reports_a_stale_indexer(env):
         with db:
             db.execute("UPDATE meta SET v=? WHERE k='last_sync_at'", (old,))
         db.close()
+
+
+def test_miner_endpoint_reports_bnb_balances_of_wallet_and_gas_wallets(env):
+    w3 = env["w3"]
+    d = get(env, f"/api/miners/{env['alice']}")
+    assert d["bnbBalance"] == str(w3.eth.get_balance(env["alice"]))
+    rigs = d["stats"]["rigs"]
+    assert rigs and all(r["bnbBalance"] == str(w3.eth.get_balance(r["address"])) for r in rigs)
+    assert all(isinstance(r["proofsLeft"], int) and r["proofsLeft"] >= 0 for r in rigs)
+

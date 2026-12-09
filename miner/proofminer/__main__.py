@@ -638,13 +638,27 @@ def thermal_step(duty: float, temp: float, limit: float, floor: float = 0.3) -> 
     return duty
 
 
+def dashboard_lines(args) -> list[str]:
+    """Where to follow this miner on the website, and which wallet to connect there (empty without --dashboard)."""
+    site = (getattr(args, "dashboard", "") or "").rstrip("/")
+    payout = (getattr(args, "beneficiary", "") or "").split(",")[0].strip()
+    if not site or not payout:
+        return []
+    return [f"dashboard: {site}/#/miner/{payout}",
+            f"to claim, withdraw or refill gas: open {site}/#/portfolio and connect your payout wallet {payout}"]
+
+
 def supervise(workers: list, sub, args, poll: float = 1.0) -> str:
     """Prints status until the duration ends ("duration") or every worker has stopped ("workers-stopped")."""
-    t_start = last_status = time.time()
+    t_start = last_status = last_note = time.time()
     while args.duration <= 0 or time.time() - t_start < args.duration:
         time.sleep(poll)
         if all(not w.is_alive() for w in workers):
             return "workers-stopped"
+        if time.time() - last_note > 3600:  # remind once an hour where to follow and manage the rewards
+            last_note = time.time()
+            for line in dashboard_lines(args):
+                log(line)
         if time.time() - last_status > args.status_every:
             last_status = time.time()
             total = sum(w.hashrate * args.duty * w.thermal_duty for w in workers if w.is_alive() and not w.paused)
@@ -658,7 +672,7 @@ def supervise(workers: list, sub, args, poll: float = 1.0) -> str:
     return "duration"
 
 
-def finish_session(workers: list, sub, stop: threading.Event, reason: str) -> None:
+def finish_session(workers: list, sub, stop: threading.Event, reason: str, args=None) -> None:
     """Stops the workers, sends queued proofs and prints the summary. Exits non-zero if every worker died."""
     stop.set()
     for w in workers:
@@ -675,8 +689,10 @@ def finish_session(workers: list, sub, stop: threading.Event, reason: str) -> No
     if sub.gas:
         log(f"session: found {sum(w.found for w in workers)}, accepted {sub.accepted}, rejected {sub.rejected}, "
             f"stale {sub.stale}; submit gas min {min(sub.gas):,} / avg {sum(sub.gas) // len(sub.gas):,} / max {max(sub.gas):,}")
+    for line in dashboard_lines(args):
+        log(line)
     if reason != "duration":
-        why = "; ".join(f"{w.tag()} {w.dev.name}: {'self-test mismatch, ' if w.fatal else ''}{str(w.error)[:160]}"
+        why = ";".join(f"{w.tag()} {w.dev.name}: {'self-test mismatch, ' if w.fatal else ''}{str(w.error)[:160]}"
                         for w in workers)
         sys.exit(scrub(f"Mining stopped: every GPU worker has stopped ({why}). The details are above and in the "
                        f"proof log (proofminer-log.jsonl in the packaged miner)."))
@@ -754,8 +770,10 @@ def cmd_mine(args) -> None:
     for w in workers:
         w.start()
         time.sleep(2)  # stagger context creation and table builds
+    for line in dashboard_lines(args):
+        log(line)
     reason = supervise(workers, sub, args)
-    finish_session(workers, sub, stop, reason)
+    finish_session(workers, sub, stop, reason, args)
 
 
 def cmd_claim(args) -> None:
@@ -911,6 +929,7 @@ def main() -> None:
             c.add_argument("--devices", help="devices to mine on: 0 | 0,1 | all (discrete GPUs) | cuda:0,opencl:0 "
                                              "(default: --device)")
             c.add_argument("--status-every", type=float, default=10)
+            c.add_argument("--dashboard", default="", help="website to show as this miner's dashboard (the packaged app sets it)")
             c.add_argument("--auto-claim", action="store_true", help="claim finished epochs automatically (submitter pays gas)")
             c.add_argument("--claim-every", type=float, default=6, help="auto-claim batching interval in hours")
 

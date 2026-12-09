@@ -228,12 +228,16 @@ def main() -> None:
         while _retry(f"reach {mask_url(rpc)}", lambda: w3.from_wei(w3.eth.get_balance(gas_addr), "ether")) < MIN_GAS_BNB:
             time.sleep(15)
     say(f"Gas balance    : {_retry(f'reach {mask_url(rpc)}', lambda: w3.from_wei(w3.eth.get_balance(gas_addr), 'ether'))} BNB\n")
+    site = LAUNCH["site"].rstrip("/")
+    say(f"Your dashboard : {site}/#/miner/{cfg['payout']}")
+    say(f"Connect wallet : on {site}/#/portfolio connect your payout wallet {cfg['payout']}")
+    say("                 (see rewards, claim, withdraw, issue lots and refill this miner's gas wallet)\n")
     os.environ[KEY_NAME] = key
     del key
     sys.argv = ["proofminer", "--backend", cfg.get("backend", "auto"), "mine", "--rpc", rpc, "--contract", contract,
                 "--beneficiary", cfg["payout"], "--devices", str(cfg.get("devices", "all")),
                 "--submissions-per-epoch", str(cfg.get("proofsPerEpoch", 2)), "--auto-claim",
-                "--claim-every", str(cfg.get("claimEveryHours", 6)), "--status-every", "60",
+                "--claim-every", str(cfg.get("claimEveryHours", 6)), "--status-every", "60", "--dashboard", LAUNCH["site"],
                 "--max-temp", str(int(min(max(float(cfg.get("maxTemp", 83)), 60), 90))),
                 "--duty", str(min(max(float(cfg.get("duty", 1.0)), 0.1), 1.0)),
                 "--proof-log", str(d / LOG_FILE)]

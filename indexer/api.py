@@ -64,6 +64,8 @@ ORDER_PAGE = 200            # activeOrders page size
 MAX_ORDERS = 20_000         # safety bound on the live order book read
 STALE_SECONDS = int(os.environ.get("PROOFMINT_STALE_SECONDS", "600"))
 CLIENT_GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
+SUBMIT_GAS_ESTIMATE = 1_100_000  # gas of one proof submission (docs/GAS.md)
+MAX_RIG_BALANCES = 20
 MEDIA_CHUNK = 2 * 1024 * 1024  # largest byte range answered at once (video)
 RATE_LIMIT_HINTS = ("-32005", "rate limit", "batch length", "batch size", "batch too large", "limit exceeded",
                     "too many requests", "429", "-32029")
@@ -448,7 +450,20 @@ class Api:
         if self.lots:
             out["lots"] = {"entitlement": str(rest[0]), "credited": str(rest[1]), "held": rest[2], "events": lots_ev}
         out["stats"] = self._miner_stats(addr, mine, stats, claims, dict(zip(unsettled, pending)), net)
+        # BNB balances: the wallet itself, and each rig's gas wallet with roughly how many proofs it can still pay for
+        submit_cost = SUBMIT_GAS_ESTIMATE * self.cached("gasPriceWei", 30, lambda: self.w3.eth.gas_price)
+        out["bnbBalance"] = self._balance(addr)
+        for rig in out["stats"]["rigs"][:MAX_RIG_BALANCES]:
+            bal = self._balance(rig["address"])
+            rig["bnbBalance"] = bal
+            rig["proofsLeft"] = int(bal) // submit_cost if bal is not None and submit_cost else None
         return out
+
+    def _balance(self, addr: str) -> str | None:
+        try:
+            return str(self.w3.eth.get_balance(addr))
+        except Exception:  # a balance is a nicety: never fail the whole dashboard over it
+            return None
 
     def _miner_stats(self, addr, mine, stats, claims, pending, net):
         """Dashboard figures for one miner. Hashrate is estimated from verified proofs: a proof at difficulty d

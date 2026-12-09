@@ -817,7 +817,8 @@
     const [m, cl, owned] = await Promise.all([api(`miners/${a}`), api(`claimable/${a}`), hasLots ? api(`lots?owner=${a}`) : Promise.resolve({ lots: [] })]);
     const claimTotal = cl.claimable.reduce((x, c) => x + BigInt(c.estimated), 0n);
     let h = head("Portfolio", `<span class="mono">${esc(a)}</span> ${copyBtn(a)}`, `<a class="btn sm ghost" href="#/miner/${esc(a)}">Activity</a>`, "Account");
-    h += `<section class="panel statline">${stat("Balance", `${tok(m.proofBalance, 2)} <span class="faint">${s}</span>`)}
+    const bnb = (w) => (w == null ? "—" : Number(E.formatEther(BigInt(w))).toLocaleString("en-US", { maximumFractionDigits: 4 }));
+    h += `<section class="panel statline">${stat("Wallet", `${tok(m.proofBalance, 2)} <span class="faint">${s}</span>`, `${bnb(m.bnbBalance)} BNB`)}
       ${stat("Claimable", `${tok(claimTotal, 2)} <span class="faint">${s}</span>`, `${cl.claimable.length} epoch${cl.claimable.length === 1 ? "" : "s"}`)}
       ${hasLots ? stat("Entitlement", `${tok(m.lots.entitlement, 2)} <span class="faint">${s}</span>`, "not yet in lots") + stat("Lots", owned.lots.length, `${tok(BigInt(st.cfg.lotSize) * BigInt(owned.lots.length), 2)} ${s}`) : ""}</section>`;
     if (cl.claimable.length) {
@@ -825,6 +826,24 @@
         <span class="muted">${cl.claimable.length} settled epoch${cl.claimable.length === 1 ? "" : "s"} · ~${tok(claimTotal, 4)} ${s}${st.cfg.miningFeeBps ? ` after the ${st.cfg.miningFeeBps / 100}% mining fee` : ""}</span>
         <button class="btn primary" data-act="claim" data-epochs="${esc(cl.claimable.map((c) => c.epoch).join(","))}">Claim</button></div>`)}</div>`;
     }
+    const live = BigInt(m.stats?.inProgress || "0");
+    if (live > 0n) {
+      h += `<div class="mt">${panel("Mining now", `<div class="panel-b inline" style="justify-content:space-between">
+        <span class="muted">About <b style="color:var(--text)">${tok(live, 2)} ${s}</b> from epoch ${esc(m.stats.currentEpoch)} so far. It becomes claimable when the epoch ends, plus the 10-minute grace.</span>
+        <a class="btn sm ghost" href="#/miner/${esc(a)}">Live dashboard</a></div>`)}</div>`;
+    }
+    const rigs = m.stats?.rigs || [];
+    const LOW = 15;  // proofs of gas left before we warn
+    h += `<div class="mt">${panel("Gas wallets", rigs.length
+      ? table(["Miner gas wallet", ">BNB", ">≈ Proofs left", "Status", ""], rigs.map((r) => {
+          const low = r.proofsLeft != null && r.proofsLeft < LOW;
+          return [explorerBase() ? `<a class="addr" href="${explorerBase()}/address/${esc(r.address)}" target="_blank" rel="noopener" title="${esc(r.address)}">${esc(short(r.address))}</a>` : esc(short(r.address)),
+            bnb(r.bnbBalance), r.proofsLeft == null ? "—" : `${Number(r.proofsLeft).toLocaleString("en-US")}`,
+            low ? '<span class="tag warn">Low gas</span>' : `<span class="tag${r.active ? " live" : ""}">${r.active ? '<span class="dot live"></span>mining' : "idle"}</span>`,
+            `<form data-form="refill" data-to="${esc(r.address)}" class="inline" style="justify-content:flex-end;gap:6px"><div class="input" style="width:92px;height:30px"><input name="amount" inputmode="decimal" value="0.005" aria-label="BNB to send"></div><button class="btn xs${low ? " primary" : ""}">Refill</button></form>`];
+        }))
+      : `<div class="empty">Your miner's gas wallet appears here after its first proof. The miner window shows it as "Gas wallet". Send it about 0.005 BNB to start.</div>`,
+      '<span class="more">Pays network fees for proofs and claims · rewards never go there</span>')}</div>`;
     if (hasLots) {
       const L = BigInt(st.cfg.lotSize);
       const ent = BigInt(m.lots.entitlement);
@@ -857,13 +876,13 @@
   // ------------------------------------------------------------------------------------------- mine
   const TUTORIAL = { src: "media/tutorial.mp4", poster: "media/tutorial-poster.jpg", caption: "Download, payout address, gas wallet, mining and automatic claims · 1 min" };
   const REL = {
-    version: "1.0.3", size: "32.8 MB",
-    zip: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.3/ProofMint-Miner-1.0.3-windows-x64.zip",
-    sums: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.3/SHA256SUMS.txt",
-    page: "https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.3",
+    version: "1.0.4", size: "32.8 MB",
+    zip: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.4/ProofMint-Miner-1.0.4-windows-x64.zip",
+    sums: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.4/SHA256SUMS.txt",
+    page: "https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.4",
     repo: "https://github.com/derivativescalculation/Proofmint",
     guide: "https://github.com/derivativescalculation/Proofmint/blob/main/docs/MINING.md",
-    sha256: "294b3fc5909e9d66327091abca0fc0e1a5bff73b221c12947f3eb93120b1aadc",
+    sha256: "13bf88a6614c1fa17a6d768d2ebb2339dbd8432a6d21fc668ba6ed34ecbf2710",
   };
   const FAQ = (c) => [
     ["When does mining start?", `${new Date(c.genesis * 1000).toUTCString().replace("GMT", "UTC")}. Start the miner any time before; it waits and begins by itself.`],
@@ -1010,6 +1029,14 @@ python -m proofminer.app         <span class="c"># same setup as the Windows app
       }
     },
     async issue(f) { await send("Issue lots", () => C("MiningLots", "lots").issueLots(BigInt(f.n.value || "1"))); },
+    async refill(f) {
+      const to = f.dataset.to;
+      const value = parse(f.amount.value);
+      if (!E.isAddress(to)) throw new Error("Unknown gas wallet");
+      if (value <= 0n) throw new Error("Enter a BNB amount");
+      if (value > E.parseEther("1")) throw new Error("That's more than a gas wallet needs (keep it under 1 BNB)");
+      await send(`Refill gas ${short(to)}`, () => st.signer.sendTransaction({ to: E.getAddress(to), value }));
+    },
     async withdraw(f) {
       const amount = parse(f.amount.value);
       if (amount <= 0n) throw new Error("Enter an amount");

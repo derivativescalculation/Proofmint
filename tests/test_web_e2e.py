@@ -265,6 +265,14 @@ def test_web_app_end_to_end(chain):
         assert "0x90…b906" in (await b.js("document.querySelector('.wm-connected').innerText")).lower()
         t = await b.act("[data-act=claim]")
         assert "confirmed" in t and m.claimed(0, BOBA).call(), t
+        # gas wallets: listed with their BNB, and Refill sends BNB from the connected wallet
+        await b.goto("portfolio")
+        rig = json.load(urllib.request.urlopen(f"{c['app']}/api/miners/{BOBA}"))["stats"]["rigs"][0]["address"]
+        text = await b.js("document.querySelector('main').innerText")
+        assert "Gas wallets" in text and "BNB" in text, text[:400]
+        before = c["w3"].eth.get_balance(rig)
+        t = await b.act("[data-form=refill] button", "document.querySelector('[data-form=refill] [name=amount]').value = '0.001'")
+        assert "confirmed" in t and c["w3"].eth.get_balance(rig) - before == 10**15, t
         await b.goto("portfolio")
         prog = lots.progress(BOBA).call()
         t = await b.act("[data-form=issue] button", "document.querySelector('[data-form=issue] [name=n]').value = '3'")

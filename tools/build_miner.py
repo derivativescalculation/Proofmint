@@ -2,7 +2,7 @@
 
     python -m venv .venv-build
     .venv-build/Scripts/pip install pyinstaller pyopencl numpy nvidia-ml-py "web3>=7,<8" eth-abi eth-account
-    .venv-build/Scripts/python tools/build_miner.py --version 1.0.3
+    .venv-build/Scripts/python tools/build_miner.py --version 1.0.4
 
 One-folder build (faster start and fewer antivirus false positives than a single self-extracting exe).
 GPU backend: OpenCL (NVIDIA, AMD and Intel drivers ship it). The CUDA backend stays available from source.
