@@ -509,7 +509,8 @@ def main() -> None:
         c.set_defaults(fn=fn)
         if name == "mine":
             c.add_argument("--tip-bps", type=int, default=0, help="share of credited work paid to the submitter")
-            c.add_argument("--submissions-per-epoch", type=float, default=4.0)
+            c.add_argument("--submissions-per-epoch", type=float, default=2.0,
+                           help="proofs to aim for per epoch; fewer means less gas for the same expected reward")
             c.add_argument("--max-temp", type=int, default=83, help="pause mining at this GPU temperature (C)")
             c.add_argument("--duty", type=float, default=1.0, help="fraction of time the GPU mines (0-1]")
             c.add_argument("--block-tag", default="auto", help="'auto' = finalized on BSC (56/97), latest elsewhere")

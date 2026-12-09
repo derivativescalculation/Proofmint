@@ -169,13 +169,14 @@
   const walletSettling = () => !st.walletReady || /^(re)?connecting$/.test(st.walletStatus || "");
   function onWallet(d) {
     const addr = d && d.address && d.provider ? E.getAddress(d.address) : null;
-    const changed = addr !== st.account || !st.walletReady || (d && d.status) !== st.walletStatus;
+    const accountChanged = addr !== st.account || !st.walletReady;
+    const changed = accountChanged || (d && d.status) !== st.walletStatus;
     st.account = addr;
     st.walletStatus = d ? d.status : null;
     st.walletReady = true;
     st.provider = addr ? new E.BrowserProvider(d.provider, "any") : null;
     st.signer = null;
-    if (changed && st.cfg) render();
+    if (changed && st.cfg) (accountChanged ? render : softRender)();
   }
   setTimeout(() => { if (!st.walletReady) { st.walletReady = true; if (st.cfg) render(); } }, 3000); // wallet script unavailable
   window.addEventListener("proofmint:wallet", (e) => onWallet(e.detail));
@@ -662,7 +663,7 @@ python -m proofminer --backend auto mine \\
           ${panel("Estimate", `<form data-form="profit" class="panel-b">
             <div class="grid2">${field("Hashrate", inp("hashrate_mhs", 'inputmode="decimal" value="45"', "MH/s"))}${field("Power", inp("power_w", 'inputmode="decimal" value="110"', "W"))}</div>
             <div class="grid2">${field("Electricity", inp("kwh_usd", 'inputmode="decimal" value="0.10"', "$/kWh"))}${field(`${sym()} price`, inp("proof_usd", 'inputmode="decimal" value="0"', "$"))}</div>
-            <div class="grid2">${field("BNB price", inp("bnb_usd", 'inputmode="decimal" value="600"', "$"))}${field("Proofs per epoch", inp("submissions_per_epoch", 'inputmode="decimal" value="4"', "tx"), '<span class="faint">fewer = less gas</span>')}</div>
+            <div class="grid2">${field("BNB price", inp("bnb_usd", 'inputmode="decimal" value="600"', "$"))}${field("Proofs per epoch", inp("submissions_per_epoch", 'inputmode="decimal" value="2"', "tx"), '<span class="faint">fewer = less gas</span>')}</div>
             <div class="summary" id="profit"></div><button class="btn block">Estimate</button></form>`)}
           ${panel("Assistant", `<form data-form="assist" class="panel-b"><div class="inline"><div class="input" style="flex:1"><input name="question" placeholder="Ask about your setup or an error" autocomplete="off"></div><button class="btn">Ask</button></div><div id="assist"></div></form>`)}
         </div>
@@ -772,14 +773,20 @@ python -m proofminer --backend auto mine \\
     async profit(f) {
       const p = await api(`profitability?${new URLSearchParams(new FormData(f))}`);
       const usd = (v) => `${v < 0 ? "−" : ""}$${Math.abs(Number(v)).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
-      $("#profit").innerHTML = `<div><span>Network share</span><b>${(p.share_of_network * 100).toFixed(3)}%</b></div>
-        <div><span>${sym()} / day${p.mining_fee_bps ? ` (after ${p.mining_fee_bps / 100}% fee)` : ""}</span><b>${Number(p.proof_per_day).toLocaleString("en-US", { maximumFractionDigits: 4 })}</b></div>
-        <div><span>Electricity / day</span><b>${usd(p.electricity_usd_per_day)}</b></div>
-        <div><span>Gas / day</span><b>${usd(p.gas_usd_per_day)}</b></div>
-        <div><span>Break-even ${sym()} price</span><b>${p.break_even_proof_usd ? `$${Number(p.break_even_proof_usd).toPrecision(2)}` : "—"}</b></div>
-        <div><span>Profit / day</span><b class="${p.profit_usd_per_day >= 0 ? "up" : "down"}">${usd(p.profit_usd_per_day)}</b></div>
-        ${!p.network_hashrate ? `<div class="muted" style="display:block">No one else is mining yet, so you would get the whole reward. Your share falls as other miners join.</div>` : ""}
-        ${!Number(f.proof_usd.value) ? `<div class="muted" style="display:block">${sym()} has no market price yet. Enter a price to see revenue.</div>` : ""}`;
+      const perProof = (v) => (!v ? "—" : v < 1e-6 ? "< $0.000001" : `$${Number(Number(v).toPrecision(2)).toLocaleString("en-US", { maximumSignificantDigits: 2 })}`);
+      const price = Number(f.proof_usd.value) || 0;
+      const cost = p.electricity_usd_per_day + p.gas_usd_per_day;
+      $("#profit").innerHTML = `<div class="est-hero"><span>You'd mine</span>
+          <b>${Number(p.proof_per_day).toLocaleString("en-US", { maximumFractionDigits: p.proof_per_day < 10 ? 4 : 0 })} ${sym()}</b>
+          <span>per day${p.mining_fee_bps ? `, after the ${p.mining_fee_bps / 100}% fee` : ""}</span></div>
+        <div><span>Your cost per ${sym()}</span><b>${perProof(p.break_even_proof_usd)}</b></div>
+        <div><span>Running cost / day</span><b>${usd(cost)}</b></div>
+        <div class="est-sub"><span>power ${usd(p.electricity_usd_per_day)} · gas ${usd(p.gas_usd_per_day)}</span></div>
+        ${price > 0
+          ? `<div><span>Value / day</span><b>${usd(p.revenue_usd_per_day)}</b></div>
+             <div><span>Profit / day</span><b class="${p.profit_usd_per_day >= 0 ? "up" : "down"}">${usd(p.profit_usd_per_day)}</b></div>`
+          : `<div class="muted" style="display:block">Enter a ${sym()} price to see profit.</div>`}
+        ${!p.network_hashrate ? `<div class="muted" style="display:block">Early on, the reward is split between fewer miners. Your share falls as more join.</div>` : ""}`;
       return "stay";
     },
     async assist(f) {
@@ -851,7 +858,7 @@ python -m proofminer --backend auto mine \\
 
   // ------------------------------------------------------------------------------------------- events
   // Re-render unless the user is typing in the page (keeps half-filled forms intact).
-  const softRender = () => { const a = document.activeElement; if (!(a && view.contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName))) render(); };
+  function softRender() { const a = document.activeElement; if (!(a && view.contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName))) render(); }
   async function runGuarded(el, fn) {
     if (el) el.disabled = true;
     try {

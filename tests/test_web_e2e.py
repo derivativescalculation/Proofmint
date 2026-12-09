@@ -308,8 +308,15 @@ def test_web_app_end_to_end(chain):
 
         # estimator and assistant panels
         await b.goto("mine")
+        await b.wait("!!document.querySelector('.wm-connected')")  # wallet settled: no re-render mid-form
+        await asyncio.sleep(0.5)
         await b.js("document.querySelector('[data-form=profit] button').click()")
-        assert "Profit" in await b.wait("document.querySelector('#profit').innerText")
+        est = await b.wait("document.querySelector('#profit').innerText")
+        assert "You'd mine" in est and "cost per" in est and "price to see profit" in est, est
+        await b.wait("!document.querySelector('[data-form=profit] button').disabled")
+        await b.js("document.querySelector('[data-form=profit] [name=proof_usd]').value = '0.01'")
+        await b.js("document.querySelector('[data-form=profit] button').click()")
+        assert "Profit / day" in await b.wait("(t => t.includes('Profit / day') && t)(document.querySelector('#profit').innerText)")
         await b.js("document.querySelector('[data-form=assist] [name=question]').value = 'my miner says MEM_OBJECT_ALLOCATION_FAILURE'")
         await b.js("document.querySelector('[data-form=assist] button').click()")
         assert "preflight" in await b.wait("(t => t.includes('preflight') && t)(document.querySelector('#assist').innerText)")

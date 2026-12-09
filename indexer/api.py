@@ -298,7 +298,7 @@ class Api:
         cur = net["currentEpoch"] or 0
         return analytics.profitability(g("hashrate_mhs", 47), g("power_w", 100), g("kwh_usd", 0.10), g("proof_usd", 0.0),
                                        net["hashrateEstimate24"], int(net["currentEpochReward"] or self.cfg["initialEpochReward"]) / 1e18, self.cfg["epochLength"],
-                                       g("submissions_per_epoch", 4), 1_100_000, self.w3.eth.gas_price / 1e9, g("bnb_usd", 450),
+                                       g("submissions_per_epoch", 2), 1_100_000, self.w3.eth.gas_price / 1e9, g("bnb_usd", 450),
                                        int(self.cfg.get("miningFeeBps") or 0))
 
 
