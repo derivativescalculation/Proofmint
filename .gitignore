@@ -13,6 +13,11 @@ deployments/31337.json
 keys/
 secrets/
 
+# miner files created next to the program (gas key, payout config, proof log)
+proofminer-gas-wallet.env
+proofminer-config.json
+proofminer-log.jsonl
+
 # isolated CUDA environment
 .venv-cuda/
 deployments/stability/
