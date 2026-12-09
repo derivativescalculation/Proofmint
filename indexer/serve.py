@@ -7,10 +7,15 @@ public API and web app, configured entirely from environment variables.
     PROOFMINT_SYSTEM_FILE  path to it inside the image (e.g. deployments/56-system.json)
     PROOFMINT_DB           SQLite path; put it on a volume (default /data/proofmint-index.db)
     PROOFMINT_CONFIRMATIONS, PROOFMINT_STEP, PROOFMINT_INTERVAL   indexer tuning
+    PROOFMINT_WATCHDOG_STALE_SECONDS   exit if the index stops advancing while the chain moves (default 600)
     PORT                   HTTP port (set by the platform; default 8080)
     ANTHROPIC_API_KEY      optional; enables the AI mining assistant (built-in rules otherwise)
 
 No private key is needed or read: the service only reads the chain.
+
+A watchdog exits the process (status 1) when the indexer thread dies, or when the indexed block has not
+advanced for PROOFMINT_WATCHDOG_STALE_SECONDS while the chain head kept moving, so the platform restarts it.
+It does not exit while the RPC is unreachable (a restart would not help; the indexer backs off and resumes).
 """
 from __future__ import annotations
 
@@ -18,6 +23,7 @@ import json
 import os
 import sys
 import threading
+import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -42,6 +48,36 @@ def load_system() -> dict:
     return json.loads((path if path.is_absolute() else ROOT / path).read_text())
 
 
+def _die(reason: str) -> None:
+    print(time.strftime("%H:%M:%S"), f"watchdog: {reason}; exiting so the platform restarts the service", flush=True)
+    os._exit(1)
+
+
+def watchdog(idx, thread: threading.Thread, chain_head, stale_after: float = 600, period: float = 30,
+             exit_fn=_die, clock=time.monotonic, sleep=time.sleep, stop: threading.Event | None = None) -> None:
+    """Calls `exit_fn(reason)` if the indexer `thread` dies, or if `idx.indexed_to` stays the same for
+    `stale_after` seconds while `chain_head()` moves. An unreachable chain (chain_head raising) never triggers
+    an exit by itself."""
+    seen, since, head_then = idx.indexed_to, clock(), None
+    while not (stop and stop.is_set()):
+        sleep(period)
+        if not thread.is_alive():
+            return exit_fn("indexer thread is not running")
+        now, cur = clock(), idx.indexed_to
+        if cur != seen:
+            seen, since, head_then = cur, now, None
+            continue
+        try:
+            head = chain_head()
+        except Exception:
+            continue
+        if head_then is None:
+            head_then = head
+            continue
+        if now - since >= stale_after and head > head_then and head > cur:
+            return exit_fn(f"indexed block {cur} unchanged for {int(now - since)} s while the chain moved {head_then} -> {head}")
+
+
 def main() -> None:
     rpc = env("PROOFMINT_RPC")
     system = load_system()
@@ -50,9 +86,13 @@ def main() -> None:
     logs_rpc = [u for u in os.environ.get("PROOFMINT_LOGS_RPC", "").split(",") if u]
     idx = Indexer(rpc, system, db, logs_rpc, int(os.environ.get("PROOFMINT_STEP", "25")),
                   int(os.environ.get("PROOFMINT_CONFIRMATIONS", "0")))
-    threading.Thread(target=idx.run, args=(float(os.environ.get("PROOFMINT_INTERVAL", "5")),), daemon=True, name="indexer").start()
+    worker = threading.Thread(target=idx.run, args=(float(os.environ.get("PROOFMINT_INTERVAL", "5")),), daemon=True, name="indexer")
+    worker.start()
     api = Api(rpc, system, db)
     threading.Thread(target=api.refresh_forever, daemon=True, name="network-refresh").start()
+    threading.Thread(target=watchdog, args=(idx, worker, lambda: api.w3.eth.block_number,
+                                            float(os.environ.get("PROOFMINT_WATCHDOG_STALE_SECONDS", "600"))),
+                     daemon=True, name="watchdog").start()
     port = int(os.environ.get("PORT", "8080"))
     srv = ThreadingHTTPServer(("0.0.0.0", port), make_handler(api, answer))
     print(f"ProofMint API + web on :{port} (chain {api.cfg['chainId']}, mining {system['ProofMining']})", flush=True)
