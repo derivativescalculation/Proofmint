@@ -13,7 +13,7 @@ from pathlib import Path
 from eth_abi import encode
 
 ROOT = Path(__file__).resolve().parents[1]
-CONFIG = ("(uint64,uint64,uint32,uint256,uint64,uint256,uint64,uint64,string,string,uint256,address,uint16)")
+CONFIG = "(uint64,uint64,uint32,uint256,uint64,uint256,uint64,uint64,string,string,uint256,address,uint16,uint256,uint256[],uint256[])"
 
 
 def main() -> None:
@@ -22,8 +22,9 @@ def main() -> None:
     quotes = list(rec["quotes"].values())
     cfg = (int(c["epochLength"]), int(c["submissionGrace"]), int(c["tableSize"]), int(c["initialEpochReward"]),
            int(c["halvingInterval"]), int(c["minDifficultyFloor"]), int(c["targetSubmissions"]), int(c["startTime"]),
-           c["tokenName"], c["tokenSymbol"], int(c["lotSize"]), c["feeRecipient"], int(c["feeBps"]))
-    cap = 2 * int(c["initialEpochReward"]) * int(c["halvingInterval"])
+           c["tokenName"], c["tokenSymbol"], int(c["lotSize"]), c["feeRecipient"], int(c["feeBps"]), int(c["maxSupply"]),
+           [int(x) for x in c["tierHashrate"]], [int(x) for x in c["tierReward"]])
+    cap = int(c["maxSupply"]) or 2 * int(c["initialEpochReward"]) * int(c["halvingInterval"])
     fee, min_order = int(mc["takerFeeBps"]), int(mc["minOrderProof"])
     jobs = [
         ("ProofMining", "src/ProofMining.sol:ProofMining", encode([CONFIG], [cfg]), None),

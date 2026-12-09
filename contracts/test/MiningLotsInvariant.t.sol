@@ -134,7 +134,7 @@ contract MiningLotsInvariantTest is Test {
                 startTime: 0,
                 tokenName: "ProofMint",
                 tokenSymbol: "PROOF",
-                lotSize: LOT, feeRecipient: address(0), feeBps: 0
+                lotSize: LOT, feeRecipient: address(0), feeBps: 0, maxSupply: 0, tierHashrate: new uint256[](0), tierReward: new uint256[](0)
             })
         );
         token = mining.token();

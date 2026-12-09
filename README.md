@@ -48,10 +48,10 @@ These are verified against the contracts by `contracts/test/LaunchParameters.t.s
 
 | Parameter | Value |
 |---|---|
-| Max supply | 21,000,000 PROOF cap, all of it issued through mining (no premine). Total mintable: 20,999,999.99999999999937 (halving round-down) |
+| Max supply | 21,000,000 PROOF cap, all of it issued through mining (no premine). Mining ends when the cap is reached |
 | Mining fee | 2% of every claimed reward to the treasury wallet; miners receive 98%. Fixed in the contract, at most 10% by construction |
 | Epoch | 1 hour, plus a 10-minute submission grace |
-| Epoch reward | 300 PROOF, halving every 35,000 epochs (~3.99 years); year 1: 2,629,800 PROOF if every epoch is mined |
+| Epoch reward | Grows with network hashrate (set when each epoch opens, from the previous epoch's verified work): 500 PROOF below 4.5 GH/s (about 1–100 GPUs), 2,000 from 4.5 GH/s (about 100–1,000), 20,000 from 45 GH/s (1,000+). No halving |
 | Mining lot | 10 PROOF (deployed) |
 | PoW table | Autolykos v2, N = 2^26 (2 GiB; GPUs with 4 GB+) |
 

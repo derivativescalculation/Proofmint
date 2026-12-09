@@ -22,7 +22,7 @@ contract MiningFeeTest is Test {
             ProofMining.Config({
                 epochLength: uint64(EPOCH), submissionGrace: uint64(GRACE), tableSize: 1 << 16, initialEpochReward: REWARD,
                 halvingInterval: 1000, minDifficultyFloor: 1, targetSubmissions: 8, startTime: 0, tokenName: "ProofMint",
-                tokenSymbol: "PROOF", lotSize: lotSize, feeRecipient: recipient, feeBps: bps
+                tokenSymbol: "PROOF", lotSize: lotSize, feeRecipient: recipient, feeBps: bps, maxSupply: 0, tierHashrate: new uint256[](0), tierReward: new uint256[](0)
             })
         );
     }

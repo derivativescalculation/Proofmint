@@ -264,6 +264,12 @@ def main() -> None:
     w3.middleware_onion.inject(ExtraDataToPOAMiddleware, layer=0)  # BSC extraData > 32 bytes
     addr = Web3.to_checksum_address(args.contract)
     m = w3.eth.contract(addr, abi=json.loads((ABI / "ProofMining.json").read_text()))
+    try:
+        tier_hs, tier_rw = m.functions.tiers().call()
+        tiered = True
+    except Exception:  # deployments before participation tiers (e.g. the tPROOF mainnet test)
+        m = w3.eth.contract(addr, abi=json.loads((ABI / "ProofMiningV1.json").read_text()))
+        tier_hs, tier_rw, tiered = [], [], False
     tok = w3.eth.contract(m.functions.token().call(), abi=json.loads((ABI / "ProofToken.json").read_text()))
     if args.logs_rpc:
         ml, tokl = [], []
@@ -285,6 +291,9 @@ def main() -> None:
         halvingInterval=f.halvingInterval().call(), minDifficultyFloor=f.minDifficultyFloor().call(),
         targetSubmissions=f.targetSubmissions().call(),
     )
+    if tiered:
+        cfg["maxSupply"] = f.maxSupply().call()
+        cfg["tierHashrate"], cfg["tierReward"] = list(tier_hs), list(tier_rw)
     has_fee = any(x.get("name") == "feeBps" for x in m.abi)
     try:  # deployments before the mining fee have neither getter
         cfg["feeBps"], cfg["feeRecipient"] = (f.feeBps().call(), f.feeRecipient().call()) if has_fee else (0, ZERO)
@@ -308,6 +317,11 @@ def main() -> None:
             elif k in ("tokenName", "tokenSymbol"):
                 actual = tok.functions.name().call() if k == "tokenName" else tok.functions.symbol().call()
                 r.ok(actual == v, f"token {k}: chain {actual!r} != record {v!r}")
+            elif k in ("tierHashrate", "tierReward"):
+                r.ok([int(x) for x in v] == cfg.get(k, []), f"{k}: chain {cfg.get(k)} != record {v}")
+            elif k == "maxSupply":
+                if int(v):
+                    r.ok(cfg.get("maxSupply") == int(v), f"maxSupply: chain {cfg.get('maxSupply')} != record {v}")
             elif k == "feeRecipient":
                 r.ok(Web3.to_checksum_address(cfg["feeRecipient"]) == Web3.to_checksum_address(v), f"feeRecipient: chain {cfg['feeRecipient']} != record {v}")
             elif k == "feeBps":
@@ -318,15 +332,31 @@ def main() -> None:
             else:
                 r.ok(cfg[k] == int(v), f"config {k}: chain {cfg[k]} != record {v}")
     cap = tok.functions.cap().call()
-    r.ok(cap == 2 * cfg["initialEpochReward"] * cfg["halvingInterval"], "token cap does not match the emission schedule")
+    if tiered:
+        r.ok(cap == cfg["maxSupply"], "token cap does not match maxSupply")
+    else:
+        r.ok(cap == 2 * cfg["initialEpochReward"] * cfg["halvingInterval"], "token cap does not match the emission schedule")
     r.ok(tok.functions.minter().call() == addr, "token minter is not the mining contract")
 
     def epoch_end(e: int) -> int:
         return cfg["genesis"] + (e + 1) * cfg["epochLength"]
 
-    def reward(e: int) -> int:
+    def base_reward(e: int) -> int:
         k = e // cfg["halvingInterval"]
         return 0 if k >= 256 else cfg["initialEpochReward"] >> k
+
+    reward_of: dict[int, int] = {}  # tiered contracts: the reward assigned to each epoch when it opened
+
+    def reward(e: int) -> int:
+        return reward_of.get(e, 0) if tiered else base_reward(e)
+
+    def tier_reward(e: int, hashrate: int) -> int:
+        k = e // cfg["halvingInterval"]
+        rw = base_reward(e)
+        for th, tr in zip(cfg["tierHashrate"], cfg["tierReward"]):
+            if hashrate >= th:
+                rw = 0 if k >= 256 else tr >> k
+        return rw
 
     # -- events, merged in chain order -------------------------------------------------------------
     lots_addr = m.functions.lots().call() if any(x.get("name") == "lots" for x in m.abi) else ZERO
@@ -361,6 +391,7 @@ def main() -> None:
         return blocks[n]
 
     entropy = b"\x00" * 32
+    assigned = 0
     challenge: dict[int, bytes] = {}
     min_diff: dict[int, int] = {}
     subs = defaultdict(int)
@@ -394,6 +425,14 @@ def main() -> None:
             r.ok(last_opened is None or e > last_opened, f"epoch {e} opened out of order")
             ts = block(ev.blockNumber)["timestamp"]
             r.ok(cfg["genesis"] + e * cfg["epochLength"] <= ts < epoch_end(e), f"epoch {e} opened outside its own time span")
+            if tiered:
+                # Participation tier: the previous epoch's verified work counted up to this opening, per second.
+                hr = total[last_opened] // cfg["epochLength"] if last_opened is not None and e == last_opened + 1 else 0
+                r.ok(a.hashrate == hr, f"epoch {e}: logged hashrate {a.hashrate} != previous epoch's work rate {hr}")
+                want_rw = min(tier_reward(e, hr), cfg["maxSupply"] - assigned)
+                r.ok(a.reward == want_rw, f"epoch {e}: reward {a.reward} != tier {want_rw} for {hr} H/s (cap-trimmed)")
+                assigned += a.reward
+                reward_of[e] = a.reward
             challenge[e], min_diff[e], last_opened = a.challenge, a.minDifficulty, e
             continue
 
@@ -438,6 +477,11 @@ def main() -> None:
     for e, t in total.items():
         st = f.epochState(e).call()
         r.ok(st[2] == t and st[3] == subs[e], f"epoch {e}: storage totals differ from events")
+    if tiered:
+        for e, rw in reward_of.items():
+            r.ok(f.epochState(e).call()[4] == rw, f"epoch {e}: stored reward differs from the EpochOpened event")
+        r.ok(f.emissionAssigned().call() == assigned <= cfg["maxSupply"],
+             f"emissionAssigned {f.emissionAssigned().call()} != recomputed {assigned} (cap {cfg['maxSupply']})")
 
     # -- claims and supply -------------------------------------------------------------------------
     claimed_pairs, per_epoch = set(), defaultdict(int)

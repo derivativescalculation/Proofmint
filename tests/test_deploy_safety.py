@@ -43,9 +43,12 @@ def test_only_the_launch_preset_deploys_the_real_token():
 
 def test_launch_parameters_are_the_approved_ones():
     p = deploy.PRESETS["mainnet-launch"]
-    assert 2 * p["initialEpochReward"] * p["halvingInterval"] == 21_000_000 * 10**18
-    assert (p["epochLength"], p["submissionGrace"], p["halvingInterval"]) == (3600, 600, 35_000)
-    assert p["initialEpochReward"] == 300 * 10**18 and p["lotSize"] == 10 * 10**18
+    # Participation-tiered emission (D-020): 500 / 2,000 from 4.5 GH/s / 20,000 from 45 GH/s, no halving, 21M cap.
+    assert p["maxSupply"] == 21_000_000 * 10**18 and p["halvingInterval"] == 2**64 - 1
+    assert p["initialEpochReward"] == 500 * 10**18
+    assert p["tierHashrate"] == [4_500_000_000, 45_000_000_000] and p["tierReward"] == [2_000 * 10**18, 20_000 * 10**18]
+    assert (p["epochLength"], p["submissionGrace"]) == (3600, 600) and p["lotSize"] == 10 * 10**18
+    assert p["feeBps"] == 200
     assert p["tableSize"] == 1 << 26 and p["minDifficultyFloor"] == 1 << 28 and p["targetSubmissions"] == 200
     assert p["startDelay"] == 48 * 3600
 

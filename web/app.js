@@ -251,6 +251,15 @@
   }
 
   // ------------------------------------------------------------------------------------------- overview
+  /** "500 PROOF below 4.5 GH/s, 2,000 from 4.5 GH/s, 20,000 from 45 GH/s" (participation tiers), or the halving rule. */
+  function emissionRule(c) {
+    const s = sym();
+    const rate = (h) => { const [v, u] = hs(h).replace(/<[^>]+>/g, "").split(" "); return `${parseFloat(v)} ${u}`; };
+    if (!c.tiers || !c.tiers.length) return `${tok(c.initialEpochReward, 0)} ${s} per epoch, halving every ${Number(c.halvingInterval).toLocaleString("en-US")} epochs`;
+    const parts = [`${tok(c.initialEpochReward, 0)} ${s} below ${rate(c.tiers[0].hashrate)}`]
+      .concat(c.tiers.map((t) => `${tok(t.reward, 0)} from ${rate(t.hashrate)}`));
+    return parts.join(", ");
+  }
   const CHECK = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12.5 10 17 19 7"/></svg>';
   const clockHtml = (until) => `<div class="clock" data-clock="${until}">${["hrs", "min", "sec"].map((u, i) =>
     `${i ? '<span class="sep">:</span>' : ""}<div class="unit"><span class="n" data-u="${i}">00</span><span class="u">${u}</span></div>`).join("")}</div>`;
@@ -321,12 +330,14 @@
         ${clockHtml(n.epochEndsAt)}
         <div class="progress"><i data-from="${start}" data-len="${L}" style="width:0"></i></div>
         <dl>
-          <div><dt>Reward per epoch</dt><dd>${tok(n.currentEpochReward || c.initialEpochReward, 2)} ${s}</dd></div>
-          <div><dt>Epoch length</dt><dd>${dur(L)}</dd></div>
+          <div><dt>${cur === null ? "First epoch reward" : "This epoch"}</dt><dd>${tok(n.currentEpochReward || c.initialEpochReward, 0)} ${s}</dd></div>
+          <div><dt>${c.tiers && c.tiers.length ? "Next epoch" : "Epoch length"}</dt><dd>${c.tiers && c.tiers.length && n.nextEpochReward !== undefined && cur !== null ? `${tok(n.nextEpochReward, 0)} ${s}` : c.tiers && c.tiers.length ? `${tok(c.initialEpochReward, 0)} ${s}` : dur(L)}</dd></div>
           <div><dt>Mining fee</dt><dd>${c.miningFeeBps ? `${c.miningFeeBps / 100}%` : "None"}</dd></div>
-          <div><dt>Lot size</dt><dd>${c.contracts.MiningLots ? `${tok(c.lotSize)} ${s}` : "—"}</dd></div>
+          <div><dt>Supply left</dt><dd>${compact(Number(E.formatUnits(BigInt(c.maxSupply || c.cap) - BigInt(n.emissionAssigned || n.totalSupply))))}</dd></div>
         </dl>
-        <p class="card-note">Every ${dur(L)}, ${tok(n.currentEpochReward || c.initialEpochReward, 0)} ${s} is shared by all miners in proportion to their verified work${c.miningFeeBps ? ` (${100 - c.miningFeeBps / 100}% to miners, ${c.miningFeeBps / 100}% treasury fee)` : ""}. It halves every ${Number(c.halvingInterval).toLocaleString("en-US")} epochs.</p>
+        <p class="card-note">${c.tiers && c.tiers.length
+          ? `Each ${dur(L)} epoch's reward is shared by all miners by verified work. It grows with network hashrate: ${emissionRule(c)}. Mining ends when the ${compact(Number(E.formatUnits(c.maxSupply || c.cap)))} cap is reached.`
+          : `Every ${dur(L)}, ${tok(n.currentEpochReward || c.initialEpochReward, 0)} ${s} is shared by all miners by verified work. It halves every ${Number(c.halvingInterval).toLocaleString("en-US")} epochs.`}${c.miningFeeBps ? ` Miners receive ${100 - c.miningFeeBps / 100}%; ${c.miningFeeBps / 100}% goes to the treasury.` : ""}</p>
       </div>
     </section>
     <section class="ribbon">
@@ -342,7 +353,7 @@
       <div class="how">
         <div><span class="n">01 · HASH</span><h3>Your GPU does the work</h3><p>The miner runs Autolykos v2, a memory-hard algorithm, against the current epoch's on-chain challenge.</p></div>
         <div><span class="n">02 · PROVE</span><h3>The chain checks it</h3><p>Every solution is verified by the contract before it counts. Accepted proofs are inscribed on-chain with their hash.</p></div>
-        <div><span class="n">03 · CLAIM</span><h3>Rewards settle each epoch</h3><p>Every ${dur(L)} the epoch's ${tok(c.initialEpochReward, 0)} ${s} is split by verified work. Take it as ${s} or as tradeable mining lots.</p></div>
+        <div><span class="n">03 · CLAIM</span><h3>Rewards settle each epoch</h3><p>Every ${dur(L)} the epoch's reward is split by verified work${c.tiers && c.tiers.length ? ", and the reward grows as more miners join" : ""}. Take it as ${s} or as tradeable mining lots.</p></div>
       </div></section>`;
     const alerts = (an.alerts || []).slice(-5).reverse();
     if (alerts.length) {
@@ -643,9 +654,8 @@ python -m proofminer --backend auto mine \\
         <div class="stack">
           ${panel("Parameters", `<div class="panel-b"><dl class="kv">
             <dt>Epoch</dt><dd>${dur(c.epochLength)} + ${dur(c.submissionGrace)} grace</dd>
-            <dt>Reward</dt><dd>${tok(c.initialEpochReward)} ${sym()} / epoch</dd>
-            <dt>Halving</dt><dd>every ${Number(c.halvingInterval).toLocaleString("en-US")} epochs</dd>
-            <dt>Cap</dt><dd>${tok(c.cap, 0)} ${sym()}</dd>
+            <dt>Reward / epoch</dt><dd>${emissionRule(c)}</dd>
+            <dt>Supply cap</dt><dd>${tok(c.maxSupply || c.cap, 0)} ${sym()}${c.tiers && c.tiers.length ? ", mining ends at the cap" : ""}</dd>
             <dt>Mining fee</dt><dd>${c.miningFeeBps ? `${c.miningFeeBps / 100}% of rewards to the treasury` : "none"}</dd>
             <dt>GPU memory</dt><dd>${(c.tableSize * 31 / 2 ** 30).toFixed(1)} GiB table</dd>
             ${c.contracts.MiningLots ? `<dt>Lot size</dt><dd>${tok(c.lotSize)} ${sym()}</dd>` : ""}</dl></div>`)}

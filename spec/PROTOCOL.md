@@ -103,11 +103,23 @@ The epoch's `minDifficulty` exists only to cap how many submissions the chain pr
 
 ## 5. Emission and claims
 
-- `epochReward(e) = initialEpochReward >> (e / halvingInterval)` *(placeholder schedule)*.
-- Token cap = `2 × initialEpochReward × halvingInterval`. This is an upper bound on the whole
-  schedule, so the cap can never block a claim. `ProofToken` also enforces the cap itself.
+- **Participation tiers.** An epoch's reward is fixed when the epoch opens:
+  - `hashrate = totalWork[e − 1] / epochLength` if `e − 1` was the last opened epoch, otherwise 0. This is the
+    previous epoch's verified work per second, counted up to the opening transaction.
+  - `base(e) = initialEpochReward >> (e / halvingInterval)`.
+  - `reward(e)` = the reward of the highest tier `i` with `hashrate ≥ tierHashrate[i]`, halved the same way, or
+    `base(e)` below the first tier.
+  - The reward is trimmed to `maxSupply − emissionAssigned`. It is then stored in `epochState(e).reward`,
+    added to `emissionAssigned`, and logged in `EpochOpened(…, hashrate, reward)`.
+- `emissionAssigned ≤ maxSupply` always holds, so the token cap (`maxSupply`) can never block a claim. Once
+  the cap is reached, epochs still open but pay nothing: mining ends. A zero-work epoch's reward is never
+  minted.
+- Launch values: base 500 PROOF per hourly epoch; 2,000 PROOF from 4.5 GH/s; 20,000 PROOF from 45 GH/s; no
+  halving (`halvingInterval = 2^64 − 1`); `maxSupply = 21,000,000 PROOF`.
+- Deployments without tiers (`tierHashrate = []`, `maxSupply = 0`) behave as before: `reward(e) = base(e)`,
+  and the cap is `2 × initialEpochReward × halvingInterval`.
 - After `epochEnd(e) + submissionGrace`, anyone can call `claim(e, account)`. The account's share is
-  `share = epochReward(e) × workOf[e][account] / totalWork[e]`, rounded down. Dust is never minted.
+  `share = reward(e) × workOf[e][account] / totalWork[e]`, rounded down. Dust is never minted.
 - **Mining fee.** `fee = share × feeBps / 10000`, rounded down, is minted to the immutable `feeRecipient`
   (event `MiningFee(epoch, account, recipient, fee)`). The miner receives `share − fee` (event
   `Claimed(epoch, account, share − fee)`), minted to the account, or to MiningLots and credited when lots

@@ -71,6 +71,21 @@
             "name": "feeBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "maxSupply",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "tierHashrate",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "tierReward",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
           }
         ]
       }
@@ -132,6 +147,19 @@
   {
     "type": "function",
     "name": "MAX_TABLE_SIZE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "MAX_TIERS",
     "inputs": [],
     "outputs": [
       {
@@ -255,6 +283,19 @@
   },
   {
     "type": "function",
+    "name": "emissionAssigned",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "entropy",
     "inputs": [],
     "outputs": [
@@ -352,6 +393,11 @@
             "name": "submissions",
             "type": "uint64",
             "internalType": "uint64"
+          },
+          {
+            "name": "reward",
+            "type": "uint256",
+            "internalType": "uint256"
           }
         ]
       }
@@ -480,6 +526,19 @@
   },
   {
     "type": "function",
+    "name": "maxSupply",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "minDifficultyFloor",
     "inputs": [],
     "outputs": [
@@ -516,6 +575,24 @@
     "outputs": [
       {
         "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "projectedNextReward",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "reward",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "hashrate",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -641,6 +718,48 @@
   },
   {
     "type": "function",
+    "name": "tierReward",
+    "inputs": [
+      {
+        "name": "epoch",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "hashrate",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "reward",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "tiers",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "hashrates",
+        "type": "uint256[]",
+        "internalType": "uint256[]"
+      },
+      {
+        "name": "rewards",
+        "type": "uint256[]",
+        "internalType": "uint256[]"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "token",
     "inputs": [],
     "outputs": [
@@ -734,6 +853,18 @@
         "type": "bytes32",
         "indexed": false,
         "internalType": "bytes32"
+      },
+      {
+        "name": "hashrate",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "reward",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
       }
     ],
     "anonymous": false

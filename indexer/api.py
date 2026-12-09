@@ -71,6 +71,14 @@ class Api:
             self.cfg["miningFeeBps"], self.cfg["miningFeeRecipient"] = f.feeBps().call(), f.feeRecipient().call()
         except Exception:
             self.cfg["miningFeeBps"], self.cfg["miningFeeRecipient"] = 0, None
+        try:  # participation-tiered emission (deployments before it have a fixed halving schedule)
+            hs, rw = f.tiers().call()
+            self.tiered = True
+            self.cfg["tiers"] = [{"hashrate": h, "reward": str(x)} for h, x in zip(hs, rw)]
+            self.cfg["maxSupply"] = str(f.maxSupply().call())
+        except Exception:
+            self.tiered = False
+            self.cfg["tiers"] = []
         lot_market = self._tl().c.get("LotMarket")
         erc20 = json.loads((ABI / "ProofToken.json").read_text())
         self.cfg["takerFeeBps"] = self.market.functions.takerFeeBps().call() if self.market else 0
@@ -123,7 +131,9 @@ class Api:
         cur = (now - g) // L if now >= g else None
         calls = [f.started(), f.lastOpenedEpoch(), f.proofCount(), self.token.functions.totalSupply()]
         if cur is not None:
-            calls.append(f.epochReward(cur))
+            calls.append(f.epochState(cur) if self.tiered else f.epochReward(cur))
+        if self.tiered:
+            calls += [f.projectedNextReward(), f.emissionAssigned()]
         if self.lots:
             lf = self.lots.functions
             calls += [lf.outstanding(), lf.totalIssued(), lf.totalRedeemed(), self.token.functions.balanceOf(self.lots.address)]
@@ -131,14 +141,25 @@ class Api:
         started, last_opened, proof_count, supply = r[:4]
         i = 4
         reward = None
+        extra = {}
         if cur is not None:
-            reward, i = str(r[4]), 5
+            reward, i = (r[4][4] if self.tiered else r[4]), 5
+        if self.tiered:
+            (nxt, measured), assigned = r[i], r[i + 1]
+            i += 2
+            if cur is None:
+                reward = int(self.cfg["initialEpochReward"])  # base tier until the network has run an epoch
+            elif last_opened != cur:
+                reward = nxt  # not opened yet: what it will get when it opens
+            extra = {"nextEpochReward": str(nxt), "measuredHashrate": measured, "emissionAssigned": str(assigned)}
+        reward = None if reward is None else str(reward)
         with self.db() as db:
             stats = analytics.epoch_stats(db, L)
         recent = [stats[e]["hashrate_est"] for e in sorted(stats)[-24:] if stats[e]["work"]]
         out = {"chainTime": now, "currentEpoch": cur, "started": started, "lastOpenedEpoch": last_opened,
                "proofCount": proof_count, "totalSupply": str(supply), "cap": self.cfg["cap"], "currentEpochReward": reward,
-               "hashrateEstimate24": sum(recent) / len(recent) if recent else 0, "epochEndsAt": g + (cur + 1) * L if cur is not None else g}
+               "hashrateEstimate24": sum(recent) / len(recent) if recent else 0, "epochEndsAt": g + (cur + 1) * L if cur is not None else g,
+               **extra}
         if self.lots:
             out["lots"] = {"outstanding": r[i], "issued": r[i + 1], "redeemed": r[i + 2], "backingHeld": str(r[i + 3])}
         return out
@@ -276,7 +297,7 @@ class Api:
         f = self.mining.functions
         cur = net["currentEpoch"] or 0
         return analytics.profitability(g("hashrate_mhs", 47), g("power_w", 100), g("kwh_usd", 0.10), g("proof_usd", 0.0),
-                                       net["hashrateEstimate24"], f.epochReward(cur).call() / 1e18, self.cfg["epochLength"],
+                                       net["hashrateEstimate24"], int(net["currentEpochReward"] or self.cfg["initialEpochReward"]) / 1e18, self.cfg["epochLength"],
                                        g("submissions_per_epoch", 4), 1_100_000, self.w3.eth.gas_price / 1e9, g("bnb_usd", 450),
                                        int(self.cfg.get("miningFeeBps") or 0))
 

@@ -111,3 +111,21 @@ Owner decision. The project does not pay gas for miners. Solo miners pay the BNB
 (`--submissions-per-epoch`). Pools and relayers are permissionless: anyone may run `pool/` with `PoolPayout`,
 or submit proofs for miners in exchange for a tip (`tipBps`), funding gas from their own fee.
 
+## D-020 · Participation-tiered emission, no halving (2026-12-08)
+Owner decision: emission should follow participation, and mining may end early if many miners join. Each hourly
+epoch's reward is set when the epoch opens, from the previous epoch's verified network hashrate:
+- 500 PROOF below 4.5 GH/s;
+- 2,000 PROOF from 4.5 GH/s;
+- 20,000 PROOF from 45 GH/s.
+
+The owner proposed the tiers by miner count (1–100, 100–1,000, 1,000–10,000). Miner count is not measurable
+on-chain: wallets are free (one GPU can appear as 1,000 miners) and pools merge many miners into one address.
+The tiers therefore use verified hashrate, mapped at about 45 MH/s per GPU. There is no halving. The 21M cap
+stays, and emission stops when it is reached. Duration at a constant tier:
+- about 4.8 years at 500 PROOF/hour;
+- about 437 days at 2,000;
+- about 43 days at 20,000.
+
+This replaces the first launch deployment (block 138181164). That deployment is immutable and cannot be
+disabled, so it is marked as retired everywhere addresses are published.
+

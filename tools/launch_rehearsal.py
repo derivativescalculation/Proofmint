@@ -121,7 +121,9 @@ def main() -> None:
     check("name/symbol ProofMint/PROOF", (tok.name().call(), tok.symbol().call()) == ("ProofMint", "PROOF"))
     check("token minter is ProofMining", tok.minter().call() == rec["ProofMining"])
     check("1 h epochs, 10 min grace", (m.epochLength().call(), m.submissionGrace().call()) == (3600, 600))
-    check("300 PROOF per epoch, halving every 35,000", (m.initialEpochReward().call(), m.halvingInterval().call()) == (300 * 10**18, 35_000))
+    check("participation tiers: 500 / 2,000 from 4.5 GH/s / 20,000 from 45 GH/s, no halving, 21M max supply",
+          m.initialEpochReward().call() == 500 * 10**18 and m.tiers().call() == [[4_500_000_000, 45_000_000_000], [2_000 * 10**18, 20_000 * 10**18]]
+          and m.halvingInterval().call() == 2**64 - 1 and m.maxSupply().call() == 21_000_000 * 10**18)
     check("mining starts 48 h after deployment", abs(m.genesis().call() - (now + 48 * 3600)) <= 120, m.genesis().call() - now)
     check("table size 2^26", m.tableSize().call() == 1 << 26)
     check("lot size 10 PROOF, lots wired to ProofMining", lots.lotSize().call() == 10 * 10**18 and lots.mining().call() == rec["ProofMining"])
@@ -163,8 +165,9 @@ def main() -> None:
             send(w3, dep, m.claimMany([0], who), f"claim {who[:8]}")
     supply = tok.totalSupply().call()
     fee_paid = tok.balanceOf(owner).call()  # before any withdrawal, the owner's PROOF is exactly the fee
+    check("first epoch opened at the base tier (no hashrate measured yet)", m.epochState(0).call()[4] == 500 * 10**18)
     check("claims mint the epoch reward: 98% to miners (lots), 2% fee to the treasury wallet",
-          299 * 10**18 < supply <= 300 * 10**18 and supply == tok.balanceOf(rec["MiningLots"]).call() + fee_paid
+          499 * 10**18 < supply <= 500 * 10**18 and supply == tok.balanceOf(rec["MiningLots"]).call() + fee_paid
           and abs(fee_paid - supply * 2 // 100) <= 2, f"supply {supply / 1e18}, fee {fee_paid / 1e18}")
 
     # 5. lots: issue, redeem, withdraw (owner == deployer here; the deployer key controls the owner's lots)

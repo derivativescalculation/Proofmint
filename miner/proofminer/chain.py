@@ -92,7 +92,7 @@ class Chain:
     def job(self, beneficiary: str, tip_bps: int) -> Job:
         f = self.mining.functions
         epoch = self.last_opened()
-        challenge, min_diff, _total, _subs = self.read_at(f.epochState(epoch))
+        challenge, min_diff = self.read_at(f.epochState(epoch))[:2]  # (newer contracts append fields)
         header = job_header(self.chain_id, self.address, epoch, challenge, beneficiary, tip_bps)
         onchain = self.read_at(f.jobHeader(epoch, beneficiary, tip_bps))
         if onchain != header:
@@ -128,7 +128,7 @@ class Chain:
         if not self._call_at(f.started(), blk):
             return None
         epoch = self._call_at(f.lastOpenedEpoch(), blk)
-        challenge, min_diff, _total, _subs = self._call_at(f.epochState(epoch), blk)
+        challenge, min_diff = self._call_at(f.epochState(epoch), blk)[:2]
         end = self.genesis + (epoch + 1) * self.epoch_length
         jobs = {}
         for b in beneficiaries:
@@ -214,4 +214,9 @@ class Chain:
         return self._send(self.lots.functions.redeemMany(ids), 60_000 + 70_000 * len(ids))
 
     def claim_many(self, epochs: list[int], account: str) -> dict:
-        return self._send(self.mining.functions.claimMany(epochs, account), 120_000 + 60_000 * len(epochs))
+        fn = self.mining.functions.claimMany(epochs, account)
+        try:  # claim cost depends on the deployment (lots, mining fee, first-time holders): estimate it
+            gas = int(fn.estimate_gas({"from": self.account.address}) * 1.3)
+        except Exception:
+            gas = 150_000 + 150_000 * len(epochs)
+        return self._send(fn, gas)

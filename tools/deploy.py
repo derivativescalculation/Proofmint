@@ -36,7 +36,11 @@ PRESETS = {
                halvingInterval=1000, minDifficultyFloor=1, targetSubmissions=1_000_000, startDelay=0),
     "ci-lots": dict(epochLength=60, submissionGrace=20, tableSize=1 << 26, initialEpochReward=50 * 10**18,
                     halvingInterval=1000, minDifficultyFloor=1, targetSubmissions=1_000_000, startDelay=0,
-                    lotSize=5 * 10**17, feeBps=200),
+                    lotSize=5 * 10**17, feeBps=200, tierHashrate=[10**12], tierReward=[10**21]),
+    "ci-tiers": dict(epochLength=60, submissionGrace=20, tableSize=1 << 26, initialEpochReward=50 * 10**18,
+                     halvingInterval=2**64 - 1, minDifficultyFloor=1, targetSubmissions=1_000_000, startDelay=0,
+                     tokenName="ProofMint", tokenSymbol="PROOF", lotSize=0, feeBps=200, maxSupply=1_000 * 10**18,
+                     tierHashrate=[1], tierReward=[100 * 10**18]),
     # BSC testnet end-to-end validation: short epochs so a session sees several epochs and claims.
     "testnet-e2e": dict(epochLength=300, submissionGrace=90, tableSize=1 << 26, initialEpochReward=100 * 10**18,
                         halvingInterval=100_000, minDifficultyFloor=1 << 26, targetSubmissions=50, startDelay=60),
@@ -51,13 +55,18 @@ PRESETS = {
     # THE $PROOF LAUNCH (owner's decisions, 2026-12-08): 21,000,000 PROOF cap, 100% mined, 1 h epochs + 10 min
     # grace, 300 PROOF per epoch halving every 35,000 epochs (~4 years), 10 PROOF lots, N = 2^26, floor 2^28,
     # 200 target proofs per epoch, mining starts 48 h after deployment. Requires --launch to deploy.
-    "mainnet-launch": dict(epochLength=3600, submissionGrace=600, tableSize=1 << 26, initialEpochReward=300 * 10**18,
-                           halvingInterval=35_000, minDifficultyFloor=1 << 28, targetSubmissions=200,
-                           startDelay=48 * 3600, tokenName="ProofMint", tokenSymbol="PROOF", lotSize=10 * 10**18, feeBps=LAUNCH_FEE_BPS),
+    # Participation-tiered emission (D-020): the reward of each hourly epoch follows the previous epoch's verified
+    # network hashrate; no halving; emission stops at the 21M cap.
+    "mainnet-launch": dict(epochLength=3600, submissionGrace=600, tableSize=1 << 26, initialEpochReward=500 * 10**18,
+                           halvingInterval=2**64 - 1, minDifficultyFloor=1 << 28, targetSubmissions=200,
+                           startDelay=48 * 3600, tokenName="ProofMint", tokenSymbol="PROOF", lotSize=10 * 10**18,
+                           feeBps=LAUNCH_FEE_BPS, maxSupply=21_000_000 * 10**18,
+                           tierHashrate=[4_500_000_000, 45_000_000_000], tierReward=[2_000 * 10**18, 20_000 * 10**18]),
 }
 LAUNCH_PRESETS = {"mainnet-launch"}
 DEFAULT_IDENTITY = {"tokenName": "ProofMint", "tokenSymbol": "PROOF", "lotSize": 0,
-                    "feeRecipient": "0x0000000000000000000000000000000000000000", "feeBps": 0}
+                    "feeRecipient": "0x0000000000000000000000000000000000000000", "feeBps": 0,
+                    "maxSupply": 0, "tierHashrate": [], "tierReward": []}
 
 # Which presets may be deployed on which chains. BSC mainnet (56) only accepts the labelled test token;
 # there is deliberately no $PROOF launch preset until tokenomics and an external audit are complete.
@@ -90,7 +99,7 @@ def check_cost(chain_id: int, gas: int, gas_price: int, max_cost_wei: int | None
 
 FIELDS = ["epochLength", "submissionGrace", "tableSize", "initialEpochReward", "halvingInterval",
           "minDifficultyFloor", "targetSubmissions", "startTime", "tokenName", "tokenSymbol", "lotSize",
-          "feeRecipient", "feeBps"]
+          "feeRecipient", "feeBps", "maxSupply", "tierHashrate", "tierReward"]
 
 
 def deploy(w3: Web3, account, preset: str, start_time: int | None = None, max_cost_wei: int | None = None,
@@ -117,7 +126,7 @@ def deploy(w3: Web3, account, preset: str, start_time: int | None = None, max_co
     cost = check_cost(w3.eth.chain_id, tx["gas"], gas_price, max_cost_wei)
     if dry_run:
         return {"dryRun": True, "chainId": w3.eth.chain_id, "preset": preset, "gas": tx["gas"], "gasPrice": gas_price,
-                "costWei": cost, "config": {k: str(cfg[k]) for k in FIELDS}}
+                "costWei": cost, "config": {k: [str(x) for x in cfg[k]] if isinstance(cfg[k], list) else str(cfg[k]) for k in FIELDS}}
     tx_hash = w3.eth.send_raw_transaction(account.sign_transaction(tx).raw_transaction)
     rcpt = w3.eth.wait_for_transaction_receipt(tx_hash, timeout=300)
     if rcpt["status"] != 1:
@@ -129,7 +138,7 @@ def deploy(w3: Web3, account, preset: str, start_time: int | None = None, max_co
         "deployer": account.address, "txHash": "0x" + bytes(tx_hash).hex().removeprefix("0x"),
         "block": rcpt["blockNumber"], "gasUsed": rcpt["gasUsed"],
         "genesis": mining.functions.genesis().call(),
-        "config": {k: str(cfg[k]) for k in FIELDS},
+        "config": {k: [str(x) for x in cfg[k]] if isinstance(cfg[k], list) else str(cfg[k]) for k in FIELDS},
         "deployedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
 

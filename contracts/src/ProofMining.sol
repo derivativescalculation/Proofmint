@@ -37,6 +37,9 @@ contract ProofMining {
         uint256 lotSize; // 0 = claims mint PROOF to the account; > 0 = claims credit MiningLots (lots of this size)
         address feeRecipient; // receives the mining fee as PROOF (required when feeBps > 0)
         uint16 feeBps; // share of every claimed reward minted to feeRecipient (at most MAX_FEE_BPS)
+        uint256 maxSupply; // token cap; 0 = 2 * initialEpochReward * halvingInterval (the halving schedule's bound)
+        uint256[] tierHashrate; // participation tiers: ascending network hashrate thresholds (hashes per second)
+        uint256[] tierReward; // epoch reward when the previous epoch's hashrate reached the matching threshold
     }
 
     struct EpochState {
@@ -44,6 +47,7 @@ contract ProofMining {
         uint256 minDifficulty;
         uint256 totalWork;
         uint64 submissions;
+        uint256 reward; // emission assigned to this epoch when it opened (participation tier, trimmed to the cap)
     }
 
     bytes32 public constant JOB_TAG = keccak256("ProofMint.v1.job");
@@ -54,6 +58,7 @@ contract ProofMining {
     uint256 public constant MIN_TABLE_SIZE = 1 << 16;
     uint256 public constant MAX_EPOCH = (1 << 31) - 1;
     uint256 public constant MAX_FEE_BPS = 1_000; // hard ceiling: 10%
+    uint256 public constant MAX_TIERS = 8;
 
     ProofToken public immutable token;
     /// @notice Mining-lot receipts, or address(0) when lots are disabled (`lotSize == 0`).
@@ -68,6 +73,7 @@ contract ProofMining {
     uint256 public immutable targetSubmissions;
     address public immutable feeRecipient;
     uint256 public immutable feeBps;
+    uint256 public immutable maxSupply;
 
     mapping(uint256 epoch => EpochState) internal _epochs;
     mapping(uint256 epoch => mapping(address account => uint256)) public workOf;
@@ -80,11 +86,23 @@ contract ProofMining {
     bytes32 public entropy;
     /// @notice Sequential number of accepted proofs (the protocol's "inscription number").
     uint256 public proofCount;
+    /// @notice Sum of all epoch rewards assigned so far; never exceeds `maxSupply`, so claims can never hit the cap.
+    uint256 public emissionAssigned;
+    uint256[] internal _tierHashrate;
+    uint256[] internal _tierReward;
 
     /// @dev challenge = keccak256(abi.encode(previousChallenge, entropy, epoch, parentBlockHash)); the
     ///      first epoch uses keccak256(abi.encode(JOB_TAG, chainid, this)) as its previous challenge.
+    /// @param hashrate the previous epoch's verified work per second when this epoch opened (0 after an idle gap)
+    /// @param reward   this epoch's emission (participation tier, trimmed to the remaining supply)
     event EpochOpened(
-        uint256 indexed epoch, bytes32 challenge, uint256 minDifficulty, bytes32 entropy, bytes32 parentBlockHash
+        uint256 indexed epoch,
+        bytes32 challenge,
+        uint256 minDifficulty,
+        bytes32 entropy,
+        bytes32 parentBlockHash,
+        uint256 hashrate,
+        uint256 reward
     );
     event ProofInscribed(
         uint256 indexed proofId,
@@ -119,8 +137,16 @@ contract ProofMining {
                 || c.minDifficultyFloor > MAX_DIFFICULTY || c.initialEpochReward == 0 || c.tableSize < MIN_TABLE_SIZE
                 || c.tableSize > MAX_TABLE_SIZE || (c.startTime != 0 && c.startTime < block.timestamp)
                 || bytes(c.tokenName).length == 0 || bytes(c.tokenSymbol).length == 0 || c.feeBps > MAX_FEE_BPS
-                || (c.feeBps != 0 && c.feeRecipient == address(0))
+                || (c.feeBps != 0 && c.feeRecipient == address(0)) || c.tierHashrate.length != c.tierReward.length
+                || c.tierHashrate.length > MAX_TIERS
         ) revert InvalidConfig();
+        for (uint256 i; i < c.tierHashrate.length; ++i) {
+            if (c.tierReward[i] == 0 || c.tierHashrate[i] == 0 || (i > 0 && c.tierHashrate[i] <= c.tierHashrate[i - 1])) {
+                revert InvalidConfig();
+            }
+            _tierHashrate.push(c.tierHashrate[i]);
+            _tierReward.push(c.tierReward[i]);
+        }
 
         genesis = c.startTime == 0 ? block.timestamp : c.startTime;
         epochLength = c.epochLength;
@@ -133,8 +159,10 @@ contract ProofMining {
         feeRecipient = c.feeRecipient;
         feeBps = c.feeBps;
 
-        // Sum over all epochs of (R >> (e / H)) is at most 2 * R * H, so the cap can never block a claim.
-        token = new ProofToken(c.tokenName, c.tokenSymbol, 2 * c.initialEpochReward * c.halvingInterval);
+        // Without an explicit cap: the sum over all epochs of (R >> (e / H)) is at most 2 * R * H. Either way,
+        // epoch rewards are trimmed to the remaining supply when assigned, so the cap can never block a claim.
+        maxSupply = c.maxSupply != 0 ? c.maxSupply : 2 * c.initialEpochReward * c.halvingInterval;
+        token = new ProofToken(c.tokenName, c.tokenSymbol, maxSupply);
         lots = c.lotSize == 0 ? MiningLots(address(0)) : new MiningLots(token, c.lotSize);
     }
 
@@ -193,7 +221,7 @@ contract ProofMining {
         uint256 work = workOf[epoch][account];
         if (work == 0) revert NothingToClaim();
         claimed[epoch][account] = true;
-        uint256 share = Math.mulDiv(epochReward(epoch), work, _epochs[epoch].totalWork);
+        uint256 share = Math.mulDiv(_epochs[epoch].reward, work, _epochs[epoch].totalWork);
         uint256 fee = share * feeBps / 10_000;
         amount = share - fee;
         if (fee != 0) {
@@ -229,9 +257,32 @@ contract ProofMining {
         return genesis + (epoch + 1) * epochLength;
     }
 
+    /// @notice Base reward of the schedule at `epoch` (before participation tiers). The reward actually paid for
+    ///         an opened epoch is `epochState(epoch).reward`.
     function epochReward(uint256 epoch) public view returns (uint256) {
         uint256 halvings = epoch / halvingInterval;
         return halvings >= 256 ? 0 : initialEpochReward >> halvings;
+    }
+
+    /// @notice Participation tier reward for `epoch` given the previous epoch's hashrate, before trimming to the cap.
+    function tierReward(uint256 epoch, uint256 hashrate) public view returns (uint256 reward) {
+        reward = epochReward(epoch);
+        uint256 halvings = epoch / halvingInterval;
+        for (uint256 i; i < _tierHashrate.length; ++i) {
+            if (hashrate >= _tierHashrate[i]) reward = halvings >= 256 ? 0 : _tierReward[i] >> halvings;
+        }
+    }
+
+    /// @notice Reward the next epoch would get if it opened now, from the current epoch's work so far.
+    function projectedNextReward() external view returns (uint256 reward, uint256 hashrate) {
+        hashrate = _epochs[lastOpenedEpoch].totalWork / epochLength;
+        reward = tierReward(lastOpenedEpoch + 1, hashrate);
+        uint256 left = maxSupply - emissionAssigned;
+        if (reward > left) reward = left;
+    }
+
+    function tiers() external view returns (uint256[] memory hashrates, uint256[] memory rewards) {
+        return (_tierHashrate, _tierReward);
     }
 
     function epochState(uint256 epoch) external view returns (EpochState memory) {
@@ -250,7 +301,7 @@ contract ProofMining {
     function pendingReward(uint256 epoch, address account) external view returns (uint256) {
         uint256 total = _epochs[epoch].totalWork;
         if (total == 0 || claimed[epoch][account]) return 0;
-        uint256 share = Math.mulDiv(epochReward(epoch), workOf[epoch][account], total);
+        uint256 share = Math.mulDiv(_epochs[epoch].reward, workOf[epoch][account], total);
         return share - share * feeBps / 10_000;
     }
 
@@ -275,7 +326,7 @@ contract ProofMining {
         uint256 current = currentEpoch();
         if (!started) {
             started = true;
-            _open(current, minDifficultyFloor, keccak256(abi.encode(JOB_TAG, block.chainid, address(this))));
+            _open(current, minDifficultyFloor, keccak256(abi.encode(JOB_TAG, block.chainid, address(this))), 0);
             return;
         }
         uint256 last = lastOpenedEpoch;
@@ -294,14 +345,19 @@ contract ProofMining {
         }
         if (next < minDifficultyFloor) next = minDifficultyFloor;
         if (next > MAX_DIFFICULTY) next = MAX_DIFFICULTY;
-        _open(current, next, prev.challenge);
+        // Participation tier from the epoch just before (an idle gap resets to the base tier).
+        _open(current, next, prev.challenge, current == last + 1 ? prev.totalWork / epochLength : 0);
     }
 
-    function _open(uint256 epoch, uint256 minDifficulty, bytes32 previousChallenge) internal {
+    function _open(uint256 epoch, uint256 minDifficulty, bytes32 previousChallenge, uint256 hashrate) internal {
         bytes32 parent = blockhash(block.number - 1);
         bytes32 challenge = keccak256(abi.encode(previousChallenge, entropy, epoch, parent));
-        _epochs[epoch] = EpochState(challenge, minDifficulty, 0, 0);
+        uint256 reward = tierReward(epoch, hashrate);
+        uint256 left = maxSupply - emissionAssigned;
+        if (reward > left) reward = left;
+        emissionAssigned += reward;
+        _epochs[epoch] = EpochState(challenge, minDifficulty, 0, 0, reward);
         lastOpenedEpoch = epoch;
-        emit EpochOpened(epoch, challenge, minDifficulty, entropy, parent);
+        emit EpochOpened(epoch, challenge, minDifficulty, entropy, parent, hashrate, reward);
     }
 }
