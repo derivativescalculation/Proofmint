@@ -299,3 +299,166 @@ def test_concurrent_requests_with_batched_reads(env):
     assert all("error" not in o for o in out)
     bal = str(env["tok"].functions.balanceOf(env["alice"]).call())
     assert all(o["proofBalance"] == bal for p, o in zip(paths, out) if p == f"/api/miners/{env['alice']}")
+
+
+# -- audit 2026-12-09 hardening (B-3 health, B-5, B-6, B-7, B-8, B-11, B-13, B-14, B-15) --------------------
+def _raw(env, method, path, body=None, headers=None):
+    import http.client
+    from urllib.parse import urlparse
+    u = urlparse(env["base"])
+    c = http.client.HTTPConnection(u.hostname, u.port, timeout=30)
+    c.request(method, path, body=body, headers=headers or {})
+    r = c.getresponse()
+    return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read()
+
+
+def _raw_socket(env, data: bytes):
+    from urllib.parse import urlparse
+    u = urlparse(env["base"])
+    with socket.create_connection((u.hostname, u.port), timeout=30) as s:
+        s.sendall(data)
+        chunks = []
+        while True:
+            b = s.recv(65536)
+            if not b:
+                break
+            chunks.append(b)
+    head = b"".join(chunks).split(b"\r\n", 1)[0].decode()
+    return int(head.split()[1])
+
+
+def _serve(handler):
+    port = _port()
+    srv = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{port}"
+
+
+def test_security_headers_on_every_response(env):
+    for path in ("/", "/app.js", "/api/config", "/api/nope", "/api/lots/abc", "/missing.html"):
+        _, h, _ = _raw(env, "GET", path)
+        assert h["x-content-type-options"] == "nosniff" and h["x-frame-options"] == "DENY", path
+        assert h["referrer-policy"] == "strict-origin-when-cross-origin", path
+        csp = h["content-security-policy"]
+        for d in ("default-src 'self'", "script-src 'self';", "frame-ancestors 'none'", "img-src 'self' data:",
+                  "media-src 'self'", "object-src 'none'", "font-src 'self'", "connect-src 'self'"):
+            assert d in csp, (path, d)
+        assert "unsafe-eval" not in csp
+    _, h, _ = _raw(env, "OPTIONS", "/api/assist")
+    assert "POST" not in h["access-control-allow-methods"] and h["x-frame-options"] == "DENY"
+
+
+def test_limits_are_clamped_and_bad_input_is_a_fixed_400(env):
+    assert len(get(env, "/api/proofs?limit=1000000")) == 4
+    assert len(get(env, "/api/epochs?limit=999999999999")) == 1
+    for path in ("/api/epochs?limit=abc", "/api/miners/0xZZZ", "/api/lots/-1", "/api/epochs/x", "/api/claimable/nope",
+                 "/api/lots?owner=0x12", "/api/proofs?miner=bad"):
+        st, _, body = _raw(env, "GET", path)
+        assert st == 400 and json.loads(body) == {"error": "bad request"}, path
+
+
+def test_cache_keys_use_the_clamped_limit(env):
+    from indexer import api as api_mod
+    a = Api(env["rpc"], env["sysrec"], env["db"])
+    srv, base = _serve(make_handler(a, answer))
+    try:
+        for lim in ("201", "5000", "99999999", "200"):
+            urllib.request.urlopen(f"{base}/api/epochs?limit={lim}", timeout=30).read()
+        assert [k for k in a._cache if k.startswith("epochs")] == ["epochs200"]
+        assert api_mod.MAX_LIMIT == 200
+    finally:
+        srv.shutdown()
+
+
+def test_assist_body_limits_and_timeouts(env):
+    hdr = {"Content-Type": "application/json"}
+    assert _raw_socket(env, b"POST /api/assist HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n") == 411
+    for length in ("-1", "abc"):
+        st, _, body = _raw(env, "POST", "/api/assist", b"{}", {**hdr, "Content-Length": length})
+        assert st == 400 and json.loads(body) == {"error": "bad request"}, length
+    st, _, _ = _raw(env, "POST", "/api/assist", json.dumps({"question": "x" * 25_000}).encode(), hdr)
+    assert st == 413
+    st, _, body = _raw(env, "POST", "/api/assist", b"not json", hdr)
+    assert st == 400 and json.loads(body) == {"error": "bad request"}
+
+    class _A:  # the handler class only needs `csp` at creation
+        csp = "default-src 'self'"
+    assert make_handler(_A(), answer).timeout == 15
+
+
+def test_assist_same_origin_only_and_rate_limited(env):
+    import http.client
+    a = Api(env["rpc"], env["sysrec"], env["db"])
+    srv, base = _serve(make_handler(a, lambda body, api: {"answer": "ok"}, assist_per_minute=3, assist_per_day=100))
+    port = int(base.rsplit(":", 1)[1])
+
+    def post(origin=None, xff=None):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+        h = {"Content-Type": "application/json", **({"Origin": origin} if origin else {}), **({"X-Forwarded-For": xff} if xff else {})}
+        c.request("POST", "/api/assist", b'{"question": "hi"}', h)
+        r = c.getresponse()
+        return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read()
+    try:
+        st, h, _ = post(origin="https://evil.example")
+        assert st == 403 and "access-control-allow-origin" not in h
+        st, h, body = post(origin=base)
+        assert st == 200 and json.loads(body) == {"answer": "ok"} and "access-control-allow-origin" not in h
+        assert post()[0] == 200 and post()[0] == 200
+        st, h, body = post()
+        assert st == 429 and json.loads(body) == {"error": "rate limited"} and h["retry-after"] == "60"
+        assert post(xff="203.0.113.9")[0] == 200  # a different client behind the proxy has its own budget
+    finally:
+        srv.shutdown()
+
+
+def test_assist_secret_is_refused_over_http(env, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    body = json.dumps({"question": f"here is my key {'0x' + 'ab' * 32} please check"}).encode()
+    st, _, out = _raw(env, "POST", "/api/assist", body, {"Content-Type": "application/json"})
+    out = json.loads(out)
+    assert st == 200 and out["answer"].startswith("Never type a seed phrase or private key anywhere") and "ab" * 32 not in json.dumps(out)
+
+
+def test_profitability_rejects_non_finite_and_negative_input(env):
+    for bad in ("hashrate_mhs=nan", "hashrate_mhs=inf", "hashrate_mhs=-1", "proof_usd=Infinity", "bnb_usd=-5",
+                "submissions_per_epoch=0", "submissions_per_epoch=0.5", "power_w=1e400", "kwh_usd=abc"):
+        st, _, body = _raw(env, "GET", f"/api/profitability?{bad}")
+        assert st == 400 and json.loads(body) == {"error": "bad request"}, bad
+    st, _, body = _raw(env, "GET", "/api/profitability?hashrate_mhs=45&proof_usd=&power_w=0&kwh_usd=0&submissions_per_epoch=2")
+    assert st == 200
+    p = json.loads(body, parse_constant=lambda c: pytest.fail(f"non-JSON constant {c}"))
+    assert p["estimate_available"] is True and p["assumptions"] == "excludes electricity and hardware; not guaranteed"
+    assert p["example"] is None and p["epoch_reward"] > 0 and 0 < p["share_of_network"] <= 1
+
+
+def test_unknown_lot_is_404(env):
+    st, _, body = _raw(env, "GET", "/api/lots/424242")
+    assert st == 404 and json.loads(body) == {"error": "not found"}
+    assert get(env, "/api/lots/1")["miner"] == env["alice"]
+
+
+def test_api_database_is_read_only_and_wal(env):
+    import sqlite3
+    a = Api(env["rpc"], env["sysrec"], env["db"])
+    with a.db() as db:
+        assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            db.execute("INSERT INTO meta VALUES ('x', 'y')")
+
+
+def test_health_reports_a_stale_indexer(env):
+    import sqlite3
+    a = Api(env["rpc"], env["sysrec"], env["db"])
+    h = a.health()
+    assert h["ok"] and h["stale"] is False and h["lastSyncAt"] > 0
+    db = sqlite3.connect(env["db"])
+    (old,) = db.execute("SELECT v FROM meta WHERE k='last_sync_at'").fetchone()
+    try:
+        with db:
+            db.execute("UPDATE meta SET v=? WHERE k='last_sync_at'", (str(int(time.time()) - 3600),))
+        h = a.health()
+        assert h["ok"] is False and h["stale"] is True and h["lastSyncAt"] < time.time() - 3000
+    finally:
+        with db:
+            db.execute("UPDATE meta SET v=? WHERE k='last_sync_at'", (old,))
+        db.close()
