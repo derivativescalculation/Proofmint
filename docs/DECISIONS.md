@@ -129,3 +129,10 @@ stays, and emission stops when it is reached. Duration at a constant tier:
 This replaces the first launch deployment (block 138181164). That deployment is immutable and cannot be
 disabled, so it is marked as retired everywhere addresses are published.
 
+## D-021 · Marketplace opens 7 days after mining starts (website gate) (2026-12-08)
+Owner decision. The official site opens trading on `genesis + 7 days` (2026-12-18 02:39:20 UTC) and shows a
+countdown until then (`marketOpensAt` in the deployment record; `PROOFMINT_MARKET_OPENS_AT` overrides it).
+The market contracts themselves have no time gate and no admin, and PROOF is transferable once mined: direct
+contract calls or third-party venues are possible earlier. The owner chose this over a token-level transfer
+lock, which would have required another redeploy.
+
