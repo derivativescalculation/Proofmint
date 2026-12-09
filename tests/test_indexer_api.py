@@ -348,6 +348,25 @@ def test_security_headers_on_every_response(env):
     assert "POST" not in h["access-control-allow-methods"] and h["x-frame-options"] == "DENY"
 
 
+def test_head_matches_get_without_a_body(env):
+    from urllib.parse import urlparse
+    u = urlparse(env["base"])
+    for path in ("/", "/app.js", "/api/config", "/media/tutorial-poster.jpg", "/api/nope", "/missing.html"):
+        sg, hg, _ = _raw(env, "GET", path)
+        sh, hh, _ = _raw(env, "HEAD", path)
+        assert sh == sg, path
+        for k in ("content-type", "content-length", "cache-control", "x-frame-options", "content-security-policy"):
+            assert hh.get(k) == hg.get(k), (path, k)
+        with socket.create_connection((u.hostname, u.port), timeout=30) as sock:  # no body bytes on the wire
+            sock.sendall(f"HEAD {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".encode())
+            raw = b""
+            while chunk := sock.recv(65536):
+                raw += chunk
+        assert raw.split(b"\r\n\r\n", 1)[1] == b"", path
+    _, h, _ = _raw(env, "HEAD", "/media/tutorial-poster.jpg")
+    assert h.get("accept-ranges") == "bytes"
+
+
 def test_limits_are_clamped_and_bad_input_is_a_fixed_400(env):
     assert len(get(env, "/api/proofs?limit=1000000")) == 4
     assert len(get(env, "/api/epochs?limit=999999999999")) == 1

@@ -711,7 +711,8 @@ def make_handler(api: Api, assistant, assist_per_minute: int | None = None, assi
                 self.send_header(k, v)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            if not getattr(self, "_head_only", False):
+                self.wfile.write(body)
 
         def _json(self, obj, status=200, cors=True, extra=()):
             body = json.dumps(obj, default=str, allow_nan=False).encode()
@@ -805,6 +806,14 @@ def make_handler(api: Api, assistant, assist_per_minute: int | None = None, assi
                 return None  # the client went away mid-response
             except Exception as exc:
                 return self._fail(exc)
+
+        def do_HEAD(self):
+            """Same status and headers as GET (type, length, caching, ranges, security headers), no body."""
+            self._head_only = True
+            try:
+                self.do_GET()
+            finally:
+                self._head_only = False
 
         def do_POST(self):
             if urlparse(self.path).path != "/api/assist":
