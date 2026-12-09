@@ -487,6 +487,11 @@
         "name": "tipBps",
         "type": "uint16",
         "internalType": "uint16"
+      },
+      {
+        "name": "difficulty",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "outputs": [

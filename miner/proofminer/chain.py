@@ -10,6 +10,7 @@ import json
 import threading
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from eth_account import Account
@@ -25,11 +26,24 @@ SUBMIT_GAS = 1_400_000
 
 @dataclass
 class Job:
+    """One epoch's job for one beneficiary. The header also commits to the difficulty, so it is derived per
+    difficulty: pick the difficulty first, then hash `header(difficulty)` and submit with that difficulty."""
     epoch: int
     challenge: bytes
     min_difficulty: int
-    header: bytes
     epoch_end: int
+    chain_id: int
+    contract: str
+    beneficiary: str
+    tip_bps: int
+
+    def header(self, difficulty: int) -> bytes:
+        return _header(self.chain_id, self.contract, self.epoch, self.challenge, self.beneficiary, self.tip_bps, difficulty)
+
+
+@lru_cache(maxsize=256)
+def _header(chain_id, contract, epoch, challenge, beneficiary, tip_bps, difficulty) -> bytes:
+    return job_header(chain_id, contract, epoch, challenge, beneficiary, tip_bps, difficulty)
 
 
 class Chain:
@@ -93,11 +107,10 @@ class Chain:
         f = self.mining.functions
         epoch = self.last_opened()
         challenge, min_diff = self.read_at(f.epochState(epoch))[:2]  # (newer contracts append fields)
-        header = job_header(self.chain_id, self.address, epoch, challenge, beneficiary, tip_bps)
-        onchain = self.read_at(f.jobHeader(epoch, beneficiary, tip_bps))
-        if onchain != header:
+        job = Job(epoch, challenge, min_diff, f.epochEnd(epoch).call(), self.chain_id, self.address, beneficiary, tip_bps)
+        if self.read_at(f.jobHeader(epoch, beneficiary, tip_bps, min_diff)) != job.header(min_diff):
             raise RuntimeError("contract job header differs from the independent reference computation")
-        return Job(epoch, challenge, min_diff, header, f.epochEnd(epoch).call())
+        return job
 
     def read_block(self):
         """The block number (or tag) that job reads use. Resolved once per refresh to save round trips."""
@@ -132,10 +145,10 @@ class Chain:
         end = self.genesis + (epoch + 1) * self.epoch_length
         jobs = {}
         for b in beneficiaries:
-            header = job_header(self.chain_id, self.address, epoch, challenge, b, tip_bps)
-            if verified_epoch != epoch and self._call_at(f.jobHeader(epoch, b, tip_bps), blk) != header:
+            job = Job(epoch, challenge, min_diff, end, self.chain_id, self.address, b, tip_bps)
+            if verified_epoch != epoch and self._call_at(f.jobHeader(epoch, b, tip_bps, min_diff), blk) != job.header(min_diff):
                 raise RuntimeError("contract job header differs from the independent reference computation")
-            jobs[b] = Job(epoch, challenge, min_diff, header, end)
+            jobs[b] = job
         return jobs
 
     def now(self) -> int:

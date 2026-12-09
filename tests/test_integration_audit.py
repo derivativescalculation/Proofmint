@@ -83,7 +83,7 @@ def _scenario(w3, rpc, tmp: Path) -> dict:
     for who, nonce in ((ALICE, 1), (ALICE, 2), (BOB, 7)):
         _send(w3, deployer, m.functions.submit(0, who, 0, nonce, 1))
     challenge = m.functions.epochState(0).call()[0]
-    header = job_header(w3.eth.chain_id, rec["ProofMining"], 0, challenge, BOB, 2500)
+    header = job_header(w3.eth.chain_id, rec["ProofMining"], 0, challenge, BOB, 2500, 4)
     nonce = next(n for n in range(10_000) if check(header, n, 0, 1 << 26, 4)[0])
     _send(w3, relayer, m.functions.submit(0, BOB, 2500, nonce, 4))
     # Move into epoch 1, submit a grace-window proof for epoch 0 and a proof for epoch 1.
@@ -137,7 +137,7 @@ def test_audit_detects_wrong_hit_function(chain, monkeypatch):
 
 def test_audit_detects_wrong_header_derivation(chain, monkeypatch):
     real = audit.job_header
-    monkeypatch.setattr(audit, "job_header", lambda c, addr, e, ch, b, t: real(c, addr, e, ch, b, (t + 1) % 10_000))
+    monkeypatch.setattr(audit, "job_header", lambda c, addr, e, ch, b, t, d: real(c, addr, e, ch, b, (t + 1) % 10_000, d))
     assert _run_audit(chain, monkeypatch=monkeypatch) == 1
 
 

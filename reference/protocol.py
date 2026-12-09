@@ -6,18 +6,22 @@ from eth_utils import keccak, to_checksum_address
 
 from . import autolykos2
 
-JOB_TAG = keccak(b"ProofMint.v1.job")
+JOB_TAG = keccak(b"ProofMint.v2.job")
+JOB_TAG_V1 = keccak(b"ProofMint.v1.job")  # retired deployments (their headers did not commit to the difficulty)
 MAX_UINT256 = (1 << 256) - 1
 
 
-def job_header(chain_id: int, contract: str, epoch: int, challenge: bytes, beneficiary: str, tip_bps: int) -> bytes:
-    """keccak256(abi.encode(JOB_TAG, chainid, contract, epoch, challenge, beneficiary, tipBps))."""
-    return keccak(
-        encode(
-            ["bytes32", "uint256", "address", "uint256", "bytes32", "address", "uint16"],
-            [JOB_TAG, chain_id, to_checksum_address(contract), epoch, challenge, to_checksum_address(beneficiary), tip_bps],
-        )
-    )
+def job_header(chain_id: int, contract: str, epoch: int, challenge: bytes, beneficiary: str, tip_bps: int,
+               difficulty: int | None) -> bytes:
+    """keccak256(abi.encode(JOB_TAG, chainid, contract, epoch, challenge, beneficiary, tipBps, difficulty)).
+
+    The difficulty is part of the job: a solution is valid for exactly the difficulty chosen before hashing.
+    `difficulty=None` gives the legacy v1 format of the retired deployments (no difficulty, v1 tag)."""
+    base = [chain_id, to_checksum_address(contract), epoch, challenge, to_checksum_address(beneficiary), tip_bps]
+    types = ["bytes32", "uint256", "address", "uint256", "bytes32", "address", "uint16"]
+    if difficulty is None:
+        return keccak(encode(types, [JOB_TAG_V1, *base]))
+    return keccak(encode(types + ["uint256"], [JOB_TAG, *base, difficulty]))
 
 
 def target(difficulty: int) -> int:

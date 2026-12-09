@@ -105,9 +105,11 @@ class Pool:
                     j = jobs[self.payout]
                     if self.job is None or j.epoch != self.job.epoch:
                         self.job = j
+                        self.job_difficulty = self.chain_difficulty()  # fixed for the epoch: it is part of the header
+                        self.job_header = j.header(self.job_difficulty)
                         book = self.books[j.epoch]
                         book.log_path = self.data / f"shares-epoch-{j.epoch}.jsonl"
-                        log(f"epoch {j.epoch}: new job, header {j.header.hex()[:16]}..")
+                        log(f"epoch {j.epoch}: new job, d={self.job_difficulty:,}, header {self.job_header.hex()[:16]}..")
                         for w in list(self.workers.values()):
                             await self.send_job(w)
                     else:
@@ -119,7 +121,7 @@ class Pool:
     async def send_job(self, w: Worker) -> None:
         if not self.job:
             return
-        msg = {"method": "job", "params": {"epoch": self.job.epoch, "header": "0x" + self.job.header.hex(),
+        msg = {"method": "job", "params": {"epoch": self.job.epoch, "header": "0x" + self.job_header.hex(),
                                            "table_size": self.chain.table_size, "share_difficulty": str(w.difficulty)}}
         w.writer.write((json.dumps(msg) + "\n").encode())
         await w.writer.drain()
@@ -134,7 +136,7 @@ class Pool:
         book = self.books[epoch]
         if nonce in book.seen:
             return "duplicate share"
-        h = ref_hit(job.header, nonce.to_bytes(8, "big"), epoch, self.chain.table_size)
+        h = ref_hit(self.job_header, nonce.to_bytes(8, "big"), epoch, self.chain.table_size)
         if h >= MAX_UINT256 // w.difficulty:
             return "share does not meet its difficulty"
         book.seen.add(nonce)
@@ -142,7 +144,7 @@ class Pool:
         rec = {"payout": w.payout, "worker": w.name, "nonce": str(nonce), "difficulty": str(w.difficulty), "hit": hex(h)}
         with open(book.log_path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec) + "\n")
-        d_chain = self.chain_difficulty()
+        d_chain = self.job_difficulty
         if h < MAX_UINT256 // d_chain:
             threading.Thread(target=self.submit_chain, args=(job, nonce, d_chain), daemon=True).start()
         return None

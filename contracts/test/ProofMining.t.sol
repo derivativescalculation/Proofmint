@@ -46,7 +46,7 @@ contract ProofMiningTest is Test {
         view
         returns (uint64 nonce)
     {
-        bytes32 header = mining.jobHeader(epoch, beneficiary, tip);
+        bytes32 header = mining.jobHeader(epoch, beneficiary, tip, difficulty);
         uint256 target = type(uint256).max / difficulty;
         for (nonce = start;; ++nonce) {
             if (Autolykos2.hit(header, nonce, uint32(epoch), N) < target) return nonce;
@@ -84,7 +84,7 @@ contract ProofMiningTest is Test {
     /// A front-runner who copies a mempool solution can only credit the original beneficiary.
     function test_copiedSolutionCannotBeRedirected() public {
         uint64 nonce = _mine(0, alice, 0, 256, 0);
-        bytes32 thiefHeader = mining.jobHeader(0, bob, 0);
+        bytes32 thiefHeader = mining.jobHeader(0, bob, 0, 256);
         assertGe(Autolykos2.hit(thiefHeader, nonce, 0, N), type(uint256).max / 256, "collision: pick another seed");
         vm.prank(bob);
         vm.expectRevert(ProofMining.InsufficientWork.selector);
@@ -150,7 +150,7 @@ contract ProofMiningTest is Test {
         vm.warp(block.timestamp + 3 * EPOCH);
         mining.openEpoch();
         vm.expectRevert(ProofMining.EpochNotOpen.selector);
-        mining.jobHeader(2, alice, 0);
+        mining.jobHeader(2, alice, 0, 1);
         vm.expectRevert(ProofMining.EpochNotOpen.selector);
         mining.submit(2, alice, 0, 0, 1);
     }

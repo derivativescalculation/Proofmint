@@ -331,7 +331,7 @@ class DeviceWorker(threading.Thread):
             engine = open_engine(args, self.dev, chain.table_size)
             self.engine_name = type(engine).__name__
             nonce = (self.wid << 59) | secrets.randbits(58)
-            jobs, last_rotate, who = {}, 0.0, 0
+            jobs, last_rotate, who, epoch_difficulty = {}, 0.0, 0, None
             while not self.stop.is_set():
                 fresh = self.watcher.latest()
                 if fresh is None:
@@ -347,6 +347,7 @@ class DeviceWorker(threading.Thread):
                         selftest.check_engine(engine, self.epoch, samples=8, log=lambda m: None)
                         if not self.hashrate:
                             self.hashrate = engine.autotune()
+                        epoch_difficulty = None  # chosen once per epoch below, before any hashing
                     else:
                         jobs = fresh
                 now = time.time()
@@ -354,8 +355,12 @@ class DeviceWorker(threading.Thread):
                     last_rotate, who = now, (who + 1) % len(self.beneficiaries)
                 beneficiary = self.beneficiaries[who]
                 job = jobs[beneficiary]
-                difficulty = max(job.min_difficulty, int(self.hashrate * chain.epoch_length / args.submissions_per_epoch), 1)
-                self.difficulty = difficulty = min(difficulty, MAX_DIFFICULTY)
+                if epoch_difficulty is None or epoch_difficulty < job.min_difficulty:
+                    # The difficulty is part of the job header, so it is fixed before hashing and kept for the epoch.
+                    epoch_difficulty = max(job.min_difficulty, int(self.hashrate * chain.epoch_length / args.submissions_per_epoch), 1)
+                    epoch_difficulty = min(epoch_difficulty, MAX_DIFFICULTY)
+                self.difficulty = difficulty = epoch_difficulty
+                header = job.header(difficulty)
 
                 self.reading = reading = self.tel.read()
                 if args.max_temp and reading.temperature_c is not None and reading.temperature_c >= args.max_temp:
@@ -363,7 +368,7 @@ class DeviceWorker(threading.Thread):
                     while (rd := self.tel.read()).temperature_c is not None and rd.temperature_c > args.max_temp - 5:
                         time.sleep(2)
 
-                r = engine.search(job.header, target(difficulty), nonce)
+                r = engine.search(header, target(difficulty), nonce)
                 nonce += r.hashes
                 self.hashes += r.hashes
                 self.hashrate = 0.8 * self.hashrate + 0.2 * (r.hashes / r.seconds) if self.hashrate else r.hashes / r.seconds
@@ -372,7 +377,7 @@ class DeviceWorker(threading.Thread):
                     log(f"{self.tag()} WARNING: {r.overflow} valid solutions exceeded the result buffer and were not "
                         f"submitted; difficulty {difficulty:,} is too low for batch {engine.batch:,}")
                 for n in r.nonces:
-                    ok, _ = check(job.header, n, job.epoch, chain.table_size, difficulty)  # independent CPU re-check
+                    ok, _ = check(header, n, job.epoch, chain.table_size, difficulty)  # independent CPU re-check
                     if ok:
                         self.found += 1
                         self.sub.q.put((job, beneficiary, args.tip_bps, n, difficulty))

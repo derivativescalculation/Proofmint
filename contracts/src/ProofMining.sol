@@ -50,7 +50,9 @@ contract ProofMining {
         uint256 reward; // emission assigned to this epoch when it opened (participation tier, trimmed to the cap)
     }
 
-    bytes32 public constant JOB_TAG = keccak256("ProofMint.v1.job");
+    /// @dev v2 job format: the header commits to the difficulty, so a solution is valid for exactly one
+    ///      difficulty, chosen before hashing. (v1 headers left it out; see AUDIT_REPORT_2026-12-09 C-1/C-2.)
+    bytes32 public constant JOB_TAG = keccak256("ProofMint.v2.job");
     uint256 public constant MAX_DIFFICULTY = 1 << 128;
     uint256 public constant MAX_TIP_BPS = 10_000;
     /// @dev Autolykos v2 defines the table size N and the height h as 31-bit (Java Int) values.
@@ -188,7 +190,7 @@ contract ProofMining {
         if (tipBps > MAX_TIP_BPS) revert InvalidTip();
         if (beneficiary == address(0)) revert ZeroBeneficiary();
 
-        bytes32 header = _jobHeader(epoch, challenge, beneficiary, tipBps);
+        bytes32 header = _jobHeader(epoch, challenge, beneficiary, tipBps, difficulty);
         bytes32 key = keccak256(abi.encodePacked(header, nonce));
         if (spent[key]) revert DuplicateSolution();
         spent[key] = true;
@@ -289,11 +291,12 @@ contract ProofMining {
         return _epochs[epoch];
     }
 
-    /// @notice The 32-byte Autolykos message a miner hashes for this job.
-    function jobHeader(uint256 epoch, address beneficiary, uint16 tipBps) external view returns (bytes32) {
+    /// @notice The 32-byte Autolykos message a miner hashes for this job. The difficulty is part of the job:
+    ///         choose it before hashing and submit with the same value.
+    function jobHeader(uint256 epoch, address beneficiary, uint16 tipBps, uint256 difficulty) external view returns (bytes32) {
         bytes32 challenge = _epochs[epoch].challenge;
         if (challenge == bytes32(0)) revert EpochNotOpen();
-        return _jobHeader(epoch, challenge, beneficiary, tipBps);
+        return _jobHeader(epoch, challenge, beneficiary, tipBps, difficulty);
     }
 
     /// @notice Reward `account` would receive for `epoch` (net of the mining fee) if the epoch closed with the
@@ -309,12 +312,12 @@ contract ProofMining {
     // Internals
     // ----------------------------------------------------------------------------------------
 
-    function _jobHeader(uint256 epoch, bytes32 challenge, address beneficiary, uint16 tipBps)
+    function _jobHeader(uint256 epoch, bytes32 challenge, address beneficiary, uint16 tipBps, uint256 difficulty)
         internal
         view
         returns (bytes32)
     {
-        return keccak256(abi.encode(JOB_TAG, block.chainid, address(this), epoch, challenge, beneficiary, tipBps));
+        return keccak256(abi.encode(JOB_TAG, block.chainid, address(this), epoch, challenge, beneficiary, tipBps, difficulty));
     }
 
     /// @dev Opens the current epoch. Its challenge mixes the previous challenge, a hash chain over every

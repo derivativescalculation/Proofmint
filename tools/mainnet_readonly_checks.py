@@ -150,9 +150,9 @@ def main() -> None:
                   hex(ep0): word(challenge), hex(ep0 + 1): word(1)}          # epoch 0 challenge, minDifficulty 1
     base_state = {("0x" + k[2:].rjust(64, "0")): v for k, v in base_state.items()}
     ov = lambda extra=None: {mining: {"code": runtime, "stateDiff": {**base_state, **(extra or {})}}}
-    header = job_header(56, mining, 0, challenge, BENEFICIARY, 0)
-    jh = raw(w3, "eth_call", [{"to": mining, "data": "0x" + (keccak(b"jobHeader(uint256,address,uint16)")[:4]
-             + encode(["uint256", "address", "uint16"], [0, BENEFICIARY, 0])).hex()}, "latest", ov()])
+    header = job_header(56, mining, 0, challenge, BENEFICIARY, 0, 16)
+    jh = raw(w3, "eth_call", [{"to": mining, "data": "0x" + (keccak(b"jobHeader(uint256,address,uint16,uint256)")[:4]
+             + encode(["uint256", "address", "uint16", "uint256"], [0, BENEFICIARY, 0, 16])).hex()}, "latest", ov()])
     result("job header", bytes.fromhex(jh[2:]) == header, "BSC node jobHeader == independent Python job_header (chain 56)")
     d = 16
     n = next(i for i in range(5000) if check(header, i, 0, 1 << 26, d)[0])

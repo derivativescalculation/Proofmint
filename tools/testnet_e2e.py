@@ -259,8 +259,8 @@ def cmd_replay(args) -> None:
     gate(mB.functions.lastOpenedEpoch().call() == epoch == mA.functions.lastOpenedEpoch().call(),
          f"epoch {epoch} open on A and B", "could not open the same epoch on both deployments")
     challenge, min_diff = at_finalized(w3, mA.functions.epochState(epoch))[:2]
-    header = job_header(CHAIN_ID, a["ProofMining"], epoch, challenge, beneficiary, 0)
-    gate(header == mA.functions.jobHeader(epoch, beneficiary, 0).call(), "job header matches the contract",
+    header = job_header(CHAIN_ID, a["ProofMining"], epoch, challenge, beneficiary, 0, min_diff)
+    gate(header == mA.functions.jobHeader(epoch, beneficiary, 0, min_diff).call(), "job header matches the contract",
          "local job header differs from contract")
 
     # Mine one proof on the GPU and withhold it.

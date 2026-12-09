@@ -48,7 +48,7 @@ contract ProofMiningSecurityTest is Test {
     }
 
     function _mine(ProofMining m, uint256 epoch, address who, uint16 tip, uint256 d, uint64 start) internal view returns (uint64 n) {
-        bytes32 header = m.jobHeader(epoch, who, tip);
+        bytes32 header = m.jobHeader(epoch, who, tip, d);
         uint256 target = type(uint256).max / d;
         for (n = start;; ++n) {
             if (Autolykos2.hit(header, n, uint32(epoch), m.tableSize()) < target) return n;
@@ -98,11 +98,74 @@ contract ProofMiningSecurityTest is Test {
 
     // ---------------------------------------------------------------- Q2 duplicates and replay
 
-    function test_Q2_sameNonceLowerDifficultyIsDuplicate() public {
+    function test_Q2_sameNonceSameDifficultyIsDuplicate() public {
         uint64 n = _mine(mining, 0, alice, 0, 32, 0);
         mining.submit(0, alice, 0, n, 32);
         vm.expectRevert(ProofMining.DuplicateSolution.selector);
-        mining.submit(0, alice, 0, n, 1);
+        mining.submit(0, alice, 0, n, 32);
+    }
+
+    /// C-2 regression: copying a pending proof and resubmitting it at a lower difficulty used to spend its key
+    /// and leave the original credited at the floor. The difficulty is now part of the header, so the copy is a
+    /// different (almost surely invalid) job and the original still lands with its full difficulty.
+    function test_Q2_copyAtLowerDifficultyCannotDowngradeOriginal() public {
+        uint256 D = 64;
+        uint64 n = _mine(mining, 0, alice, 0, D, 0);
+        uint256 low = mining.epochState(0).minDifficulty;
+        bytes32 hLow = mining.jobHeader(0, alice, 0, low);
+        if (Autolykos2.hit(hLow, n, 0, N) >= type(uint256).max / low) {
+            vm.prank(bob);
+            vm.expectRevert(ProofMining.InsufficientWork.selector);
+            mining.submit(0, alice, 0, n, low);
+        } else {
+            vm.prank(bob);
+            mining.submit(0, alice, 0, n, low); // a genuine, independent proof of the low-difficulty job
+        }
+        vm.prank(alice);
+        mining.submit(0, alice, 0, n, D); // the original is unaffected
+        assertGe(mining.workOf(0, alice), D);
+    }
+
+    /// C-1 regression: a hit found for difficulty d cannot be re-declared at a higher difficulty, because the
+    /// header (and so the hit) changes with the declared difficulty.
+    function test_Q1_difficultyCannotBeRaisedAfterHashing() public {
+        uint256 d = 16;
+        uint64 n = _mine(mining, 0, alice, 0, d, 0);
+        uint256 h = Autolykos2.hit(mining.jobHeader(0, alice, 0, d), n, 0, N);
+        uint256 claimed = type(uint256).max / (h + 1); // the largest difficulty this hit would have allowed
+        if (claimed > (1 << 128)) claimed = 1 << 128;
+        assertGt(claimed, d);
+        assertGe(Autolykos2.hit(mining.jobHeader(0, alice, 0, claimed), n, 0, N), type(uint256).max / claimed);
+        vm.expectRevert(ProofMining.InsufficientWork.selector);
+        mining.submit(0, alice, 0, n, claimed);
+        mining.submit(0, alice, 0, n, d); // honest declaration works
+        assertEq(mining.workOf(0, alice), d);
+    }
+
+    /// Same hashing budget, honest vs post-hoc strategy: post-hoc declarations are all rejected, so credited
+    /// work tracks real hashes again (the PoC that earned 6.4x before the fix).
+    function test_Q1_postHocStrategyEarnsNothingExtra() public {
+        uint256 D = 16;
+        uint256 tgt = type(uint256).max / D;
+        bytes32 ha = mining.jobHeader(0, alice, 0, D);
+        bytes32 hm = mining.jobHeader(0, bob, 0, D);
+        for (uint64 n; n < 256; ++n) {
+            if (Autolykos2.hit(ha, n, 0, N) < tgt) mining.submit(0, alice, 0, n, D);
+            uint256 h = Autolykos2.hit(hm, n, 0, N);
+            if (h < tgt) {
+                uint256 big = type(uint256).max / (h + 1);
+                if (big > (1 << 128)) big = 1 << 128;
+                if (big > D && Autolykos2.hit(mining.jobHeader(0, bob, 0, big), n, 0, N) >= type(uint256).max / big) {
+                    vm.expectRevert(ProofMining.InsufficientWork.selector);
+                    mining.submit(0, bob, 0, n, big);
+                }
+                mining.submit(0, bob, 0, n, D);
+            }
+        }
+        uint256 a = mining.workOf(0, alice);
+        uint256 b = mining.workOf(0, bob);
+        assertGt(a, 0);
+        assertLe(b, a * 2); // same order as honest work: no systematic gain
     }
 
     function test_Q2_proofNotReplayableOnAnotherDeployment() public {
@@ -110,7 +173,7 @@ contract ProofMiningSecurityTest is Test {
         other.openEpoch();
         uint64 n = _mine(mining, 0, alice, 0, 256, 0);
         // The header binds the contract address, so the same nonce is fresh, unrelated work there.
-        assertGe(Autolykos2.hit(other.jobHeader(0, alice, 0), n, 0, N), type(uint256).max / 256);
+        assertGe(Autolykos2.hit(other.jobHeader(0, alice, 0, 256), n, 0, N), type(uint256).max / 256);
         vm.expectRevert(ProofMining.InsufficientWork.selector);
         other.submit(0, alice, 0, n, 256);
     }
@@ -119,7 +182,7 @@ contract ProofMiningSecurityTest is Test {
         uint64 n = _mine(mining, 0, alice, 0, 256, 0);
         _toEpoch(1);
         mining.openEpoch();
-        assertGe(Autolykos2.hit(mining.jobHeader(1, alice, 0), n, 1, N), type(uint256).max / 256);
+        assertGe(Autolykos2.hit(mining.jobHeader(1, alice, 0, 256), n, 1, N), type(uint256).max / 256);
         vm.expectRevert(ProofMining.InsufficientWork.selector);
         mining.submit(1, alice, 0, n, 256);
     }
@@ -182,7 +245,7 @@ contract ProofMiningSecurityTest is Test {
     function testFuzz_Q5_proofCannotBeRedirected(address thief) public {
         vm.assume(thief != alice && thief != address(0));
         uint64 n = _mine(mining, 0, alice, 0, 256, 0);
-        bytes32 h = mining.jobHeader(0, thief, 0);
+        bytes32 h = mining.jobHeader(0, thief, 0, 256);
         vm.assume(Autolykos2.hit(h, n, 0, N) >= type(uint256).max / 256);
         vm.prank(thief);
         vm.expectRevert(ProofMining.InsufficientWork.selector);
@@ -237,7 +300,7 @@ contract ProofMiningSecurityTest is Test {
         vm.expectRevert(ProofMining.NotStarted.selector);
         later.submit(0, alice, 0, 0, 1);
         vm.expectRevert(ProofMining.EpochNotOpen.selector);
-        later.jobHeader(0, alice, 0);
+        later.jobHeader(0, alice, 0, 1);
 
         vm.warp(c.startTime);
         vm.roll(block.number + 5);

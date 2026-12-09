@@ -285,6 +285,8 @@ def main() -> None:
     ev = lambda contracts, name: [getattr(c.events, name) for c in contracts]
     chain_id = w3.eth.chain_id
     f = m.functions
+    # Job format: v2 headers commit to the difficulty; retired deployments used v1 headers without it.
+    header_has_difficulty = bytes(f.JOB_TAG().call()) == JOB_TAG
     cfg = dict(
         genesis=f.genesis().call(), epochLength=f.epochLength().call(), submissionGrace=f.submissionGrace().call(),
         tableSize=f.tableSize().call(), initialEpochReward=f.initialEpochReward().call(),
@@ -442,7 +444,7 @@ def main() -> None:
         r.ok(e in challenge, f"{tag}: epoch {e} was never opened")
         if e not in challenge:
             continue
-        header = job_header(chain_id, addr, e, challenge[e], a.beneficiary, a.tipBps)
+        header = job_header(chain_id, addr, e, challenge[e], a.beneficiary, a.tipBps, d if header_has_difficulty else None)
         key = keccak(header + a.nonce.to_bytes(8, "big"))
         h = ref_hit(header, a.nonce.to_bytes(8, "big"), e, cfg["tableSize"])
         r.ok(h == a.hit, f"{tag}: recomputed hit differs from logged hit")
