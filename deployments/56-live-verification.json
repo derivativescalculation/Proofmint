@@ -1,10 +1,10 @@
 {
-  "verifiedAt": "2026-12-09T05:16:13Z",
+  "verifiedAt": "2026-12-09T08:36:03Z",
   "chainId": 56,
   "rpc": "https://bsc-dataseed.bnbchain.org",
   "site": "https://proofmint-web-production.up.railway.app",
   "system": "deployments\\56-system.json",
-  "block": 138281169,
+  "block": 138307768,
   "result": "OK",
   "checks": [
     {
@@ -53,8 +53,8 @@
       "group": "creation",
       "check": "ProofMining created by the recorded tx",
       "ok": true,
-      "actual": "0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC",
-      "expected": "0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC"
+      "actual": "0x74eC26c1f524AbB1b0CAa635d86ba8D100F48961",
+      "expected": "0x74eC26c1f524AbB1b0CAa635d86ba8D100F48961"
     },
     {
       "group": "creation",
@@ -67,8 +67,8 @@
       "group": "creation",
       "check": "Treasury created by the recorded tx",
       "ok": true,
-      "actual": "0x514318876d0aBe7f64C25Fc8F5d2aC682bcF1b25",
-      "expected": "0x514318876d0aBe7f64C25Fc8F5d2aC682bcF1b25"
+      "actual": "0x14beb6642143f488d4C0BFD802B578B010eFF276",
+      "expected": "0x14beb6642143f488d4C0BFD802B578B010eFF276"
     },
     {
       "group": "creation",
@@ -81,8 +81,8 @@
       "group": "creation",
       "check": "ProofMarket created by the recorded tx",
       "ok": true,
-      "actual": "0x7a74FEDd0E0eAb40C90Ce7430171021A425b7c39",
-      "expected": "0x7a74FEDd0E0eAb40C90Ce7430171021A425b7c39"
+      "actual": "0xA2Cc4d143243Ee087Dc573f228c898f2b96d9F92",
+      "expected": "0xA2Cc4d143243Ee087Dc573f228c898f2b96d9F92"
     },
     {
       "group": "creation",
@@ -95,8 +95,8 @@
       "group": "creation",
       "check": "LotMarket created by the recorded tx",
       "ok": true,
-      "actual": "0x89B5d5B3186Bb3F1753E2d13c6fB3Ab0E82681d5",
-      "expected": "0x89B5d5B3186Bb3F1753E2d13c6fB3Ab0E82681d5"
+      "actual": "0x8a8F25f9E4b96F9ED2A5eBD1bB82C2e87E0eA303",
+      "expected": "0x8a8F25f9E4b96F9ED2A5eBD1bB82C2e87E0eA303"
     },
     {
       "group": "creation",
@@ -109,64 +109,64 @@
       "group": "wiring",
       "check": "ProofMining.token = ProofToken",
       "ok": true,
-      "actual": "0x4E189932E1415b6C6280a1071a11DB06604c8842",
-      "expected": "0x4E189932E1415b6C6280a1071a11DB06604c8842"
+      "actual": "0xa3136680759A14bc433857325A542428F9B4eE51",
+      "expected": "0xa3136680759A14bc433857325A542428F9B4eE51"
     },
     {
       "group": "wiring",
       "check": "ProofToken.minter = ProofMining (only minter)",
       "ok": true,
-      "actual": "0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC",
-      "expected": "0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC"
+      "actual": "0x74eC26c1f524AbB1b0CAa635d86ba8D100F48961",
+      "expected": "0x74eC26c1f524AbB1b0CAa635d86ba8D100F48961"
     },
     {
       "group": "wiring",
       "check": "ProofMining.lots = MiningLots",
       "ok": true,
-      "actual": "0xcC6A7156569f8B2dbf6F5f6e68E5c7C587704579",
-      "expected": "0xcC6A7156569f8B2dbf6F5f6e68E5c7C587704579"
+      "actual": "0x2E7c3a6e624Cf6042A61Bb21Bb760dB1663927d8",
+      "expected": "0x2E7c3a6e624Cf6042A61Bb21Bb760dB1663927d8"
     },
     {
       "group": "wiring",
       "check": "MiningLots.mining = ProofMining",
       "ok": true,
-      "actual": "0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC",
-      "expected": "0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC"
+      "actual": "0x74eC26c1f524AbB1b0CAa635d86ba8D100F48961",
+      "expected": "0x74eC26c1f524AbB1b0CAa635d86ba8D100F48961"
     },
     {
       "group": "wiring",
       "check": "MiningLots.token = ProofToken",
       "ok": true,
-      "actual": "0x4E189932E1415b6C6280a1071a11DB06604c8842",
-      "expected": "0x4E189932E1415b6C6280a1071a11DB06604c8842"
+      "actual": "0xa3136680759A14bc433857325A542428F9B4eE51",
+      "expected": "0xa3136680759A14bc433857325A542428F9B4eE51"
     },
     {
       "group": "wiring",
       "check": "ProofMarket.proof = ProofToken",
       "ok": true,
-      "actual": "0x4E189932E1415b6C6280a1071a11DB06604c8842",
-      "expected": "0x4E189932E1415b6C6280a1071a11DB06604c8842"
+      "actual": "0xa3136680759A14bc433857325A542428F9B4eE51",
+      "expected": "0xa3136680759A14bc433857325A542428F9B4eE51"
     },
     {
       "group": "wiring",
       "check": "ProofMarket.feeRecipient = Treasury",
       "ok": true,
-      "actual": "0x514318876d0aBe7f64C25Fc8F5d2aC682bcF1b25",
-      "expected": "0x514318876d0aBe7f64C25Fc8F5d2aC682bcF1b25"
+      "actual": "0x14beb6642143f488d4C0BFD802B578B010eFF276",
+      "expected": "0x14beb6642143f488d4C0BFD802B578B010eFF276"
     },
     {
       "group": "wiring",
       "check": "LotMarket.lots = MiningLots",
       "ok": true,
-      "actual": "0xcC6A7156569f8B2dbf6F5f6e68E5c7C587704579",
-      "expected": "0xcC6A7156569f8B2dbf6F5f6e68E5c7C587704579"
+      "actual": "0x2E7c3a6e624Cf6042A61Bb21Bb760dB1663927d8",
+      "expected": "0x2E7c3a6e624Cf6042A61Bb21Bb760dB1663927d8"
     },
     {
       "group": "wiring",
       "check": "LotMarket.feeRecipient = Treasury",
       "ok": true,
-      "actual": "0x514318876d0aBe7f64C25Fc8F5d2aC682bcF1b25",
-      "expected": "0x514318876d0aBe7f64C25Fc8F5d2aC682bcF1b25"
+      "actual": "0x14beb6642143f488d4C0BFD802B578B010eFF276",
+      "expected": "0x14beb6642143f488d4C0BFD802B578B010eFF276"
     },
     {
       "group": "wiring",
@@ -216,8 +216,8 @@
       "group": "parameters",
       "check": "ProofMining.genesis",
       "ok": true,
-      "actual": 1796956760,
-      "expected": 1796956760
+      "actual": 1796805000,
+      "expected": 1796805000
     },
     {
       "group": "parameters",
@@ -281,6 +281,13 @@
       "ok": true,
       "actual": 21000000000000000000000000,
       "expected": 21000000000000000000000000
+    },
+    {
+      "group": "parameters",
+      "check": "job format v2 (header commits to the difficulty)",
+      "ok": true,
+      "actual": "b'\\x10g\\x07\\xc9\\xb4\\xa1\\x85r\\xfc\\xdc#I\\xf9\\xaftA-G\"\\x8e\\xd6z\\x90L\\x89\\x02\\x04\\xdc\\'`\\xa7d'",
+      "expected": "b'\\x10g\\x07\\xc9\\xb4\\xa1\\x85r\\xfc\\xdc#I\\xf9\\xaftA-G\"\\x8e\\xd6z\\x90L\\x89\\x02\\x04\\xdc\\'`\\xa7d'"
     },
     {
       "group": "parameters",
@@ -459,12 +466,26 @@
       "group": "site",
       "check": "/api/config genesis",
       "ok": true,
-      "actual": 1796956760,
-      "expected": 1796956760
+      "actual": 1796805000,
+      "expected": 1796805000
     },
     {
       "group": "site",
-      "check": "/api/config names no retired contract",
+      "check": "/api/config names no contract from 56-system-retired-v1",
+      "ok": true,
+      "actual": [],
+      "expected": []
+    },
+    {
+      "group": "site",
+      "check": "/api/config names no contract from 56-system-retired-v2",
+      "ok": true,
+      "actual": [],
+      "expected": []
+    },
+    {
+      "group": "site",
+      "check": "/api/config names no contract from 56-system-retired-v3",
       "ok": true,
       "actual": [],
       "expected": []
