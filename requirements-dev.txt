@@ -1,0 +1,4 @@
+# Everything needed to run the test suite: the miner, the indexer/API (with the optional assistant) and pytest.
+-r miner/requirements.txt
+-r indexer/requirements.txt
+pytest>=8
