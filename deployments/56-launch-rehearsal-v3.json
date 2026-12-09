@@ -1,0 +1,283 @@
+{
+  "checks": [
+    {
+      "check": "cap 21,000,000 PROOF",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "name/symbol ProofMint/PROOF",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "token minter is ProofMining",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "1 h epochs, 10 min grace",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "participation tiers: 500 / 2,000 from 4.5 GH/s / 20,000 from 45 GH/s, no halving, 21M max supply",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "mining starts 48 h after deployment",
+      "ok": true,
+      "detail": "172792"
+    },
+    {
+      "check": "table size 2^26",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "lot size 10 PROOF, lots wired to ProofMining",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "treasury owner and 48 h timelock",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "2% mining fee to the treasury wallet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "markets pay fees to the treasury, 0.5% taker fee",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "quote tokens are mainnet USDT, USDC, WBNB",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "nothing minted before start",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "epochs cannot open before the start time",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "GPU proofs accepted on-chain (BSC precompile on forked mainnet)",
+      "ok": true,
+      "detail": "9 proofs, 0 rejected"
+    },
+    {
+      "check": "first epoch opened at the base tier (no hashrate measured yet)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "claims mint the epoch reward: 98% to miners (lots), 2% fee to the treasury wallet",
+      "ok": true,
+      "detail": "supply 500.0, fee 10.0"
+    },
+    {
+      "check": "3 lots issued",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "redeemed lot pays exactly 10 PROOF",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "remainder withdrawable as PROOF",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "order book trade settles in real USDT, 0.5% fee to treasury",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "lot sale settles; fee to treasury",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "bought lot redeems for 10 PROOF",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "treasury payout blocked before the 48 h timelock",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "treasury payout executes after the timelock",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "API matches chain: proofs and supply",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "API lot state: redeemed lots gone, remaining lot owned",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "API market view: open order and trades",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "independent audit passes",
+      "ok": true,
+      "detail": "  lots: {'lots_issued': 3, 'lots_redeemed': 2, 'lots_outstanding': 1, 'withdrawn': 5000000000000000000, 'lot_size': 10000000000000000000, 'backing': 465000000000000000000} | audited 1 epochs opened, 9 proofs, 2 claims, mining fee 2% (9.999999999999999999 to 0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6); supply 499.999999999999999999 PROOF of cap 21000000; 152 checks | RESULT: OK - every proof, challenge, claim and mint independently re-derived"
+    }
+  ],
+  "tx": [
+    {
+      "label": "openEpoch",
+      "tx": "e953d71b4d40ca8e98602e955fb642f8d6aaa8c9ba0c93d309d5ad79347964d9",
+      "gas": 152343,
+      "status": 1
+    },
+    {
+      "label": "claim 0x23092a",
+      "tx": "de627db98225c2ce3bdd31bfa4f947eeeeaab17a46446b3ba965c15c51613787",
+      "gas": 181750,
+      "status": 1
+    },
+    {
+      "label": "claim 0x4D3415",
+      "tx": "ff84153a2df71912967911872556c820b1306e590a8439ccdd645aec1eaf6122",
+      "gas": 130450,
+      "status": 1
+    },
+    {
+      "label": "issueLots(3)",
+      "tx": "61565f8525e064f03b30f37061c5494df43774ff872a21657eb23e27fa2834fc",
+      "gas": 315978,
+      "status": 1
+    },
+    {
+      "label": "redeem lot 1",
+      "tx": "f03e923687080ff2fd35fb73c5bda62259bd0997f4da77050b21a7eb2f59f6c9",
+      "gas": 77017,
+      "status": 1
+    },
+    {
+      "label": "withdraw 5 PROOF",
+      "tx": "1bbf1536359675808161110a6531b0873922000335817e89b1efc6e5cd3e7fd0",
+      "gas": 72409,
+      "status": 1
+    },
+    {
+      "label": "approve PROOF",
+      "tx": "b07b967ce61a6d3568aed3c7ad13520f116ae96a641d3a30129df156959d5f6c",
+      "gas": 46339,
+      "status": 1
+    },
+    {
+      "label": "placeSell",
+      "tx": "cbe1b7f7028ba51d5389eb9bd08a8df1a4956d3431f737bfaf863bfec367eb2b",
+      "gas": 224365,
+      "status": 1
+    },
+    {
+      "label": "approve USDT",
+      "tx": "1417853bbf5576b393a1c5fbb82ef3cd2a8380287be01756b5274323986f6493",
+      "gas": 46206,
+      "status": 1
+    },
+    {
+      "label": "buy 1 PROOF",
+      "tx": "d41810303087577840c3ee1df7b529002c0141976669a855bcaa945c925adfa9",
+      "gas": 146043,
+      "status": 1
+    },
+    {
+      "label": "approve lot 2",
+      "tx": "b5581acd65cd1eb116641bc7b981aeaa8ac2d43df1b4f2b7b85a8602810409a5",
+      "gas": 48648,
+      "status": 1
+    },
+    {
+      "label": "list lot 2",
+      "tx": "76e0944a55d48620e8cd97d3efd5b80e3054deb8c46106bb8fe0d4ba30752fb7",
+      "gas": 137641,
+      "status": 1
+    },
+    {
+      "label": "approve USDT (lots)",
+      "tx": "802d08fa01e9db9d4d653eb4d7e6316ea15599c4d29d7754928ab9abfde5b926",
+      "gas": 46206,
+      "status": 1
+    },
+    {
+      "label": "buy lot 2",
+      "tx": "b7b9553b3bad5355fc16652b5d43c4efb52ee4cc11b61167a13a74907b69fccb",
+      "gas": 99917,
+      "status": 1
+    },
+    {
+      "label": "buyer redeems lot 2",
+      "tx": "978060b23f2d6f5dcb838b4636b6e58130f6f92d45580049141f49c705f2e384",
+      "gas": 55117,
+      "status": 1
+    },
+    {
+      "label": "treasury assign",
+      "tx": "1598d9f05f76944ba1e96b65d483e411ea163a89649a07314c5b84444b7aa9c3",
+      "gas": 74443,
+      "status": 1
+    },
+    {
+      "label": "treasury propose",
+      "tx": "6723fe3505c6a59786ad8220a36093893c702f73c04b70147055e5de841309bd",
+      "gas": 162243,
+      "status": 1
+    },
+    {
+      "label": "treasury execute",
+      "tx": "e6b24129668a1c34cc444b5d63148bb1bb3713faa357e492037ae5184ddd87b2",
+      "gas": 50559,
+      "status": 1
+    }
+  ],
+  "forkBlock": 138290685,
+  "deployer": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6",
+  "treasuryOwner": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6",
+  "startedAt": 1796797680.0037725,
+  "deployment": {
+    "ProofMining": "0x16D3Ff46e0F4E86D0f9Fe83565218173Fcb2D94C",
+    "ProofToken": "0xeC9b781D0975A9c578E8409Aa22707fd8ae2a5F5",
+    "MiningLots": "0x342757Db70CA2538a0136a683c13d5b267384408",
+    "Treasury": "0xEF620044202e8d5Bf14e5B5B1814364BdC6d2199",
+    "ProofMarket": "0x736a402fAAB906cd1313Ce21D724781570BcbdE3",
+    "LotMarket": "0x1eefaBC488E27dF0B2C8293c767F73Fe63B0740C",
+    "genesis": 1796970529,
+    "block": 138290686,
+    "deployerNonceAtStart": 60
+  },
+  "minerRejected": 0,
+  "proofs": 9,
+  "audit": [
+    "  lots: {'lots_issued': 3, 'lots_redeemed': 2, 'lots_outstanding': 1, 'withdrawn': 5000000000000000000, 'lot_size': 10000000000000000000, 'backing': 465000000000000000000}",
+    "audited 1 epochs opened, 9 proofs, 2 claims, mining fee 2% (9.999999999999999999 to 0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6); supply 499.999999999999999999 PROOF of cap 21000000; 152 checks",
+    "RESULT: OK - every proof, challenge, claim and mint independently re-derived"
+  ],
+  "finishedAt": 1796798013.757963,
+  "gasTotal": 2067674
+}
