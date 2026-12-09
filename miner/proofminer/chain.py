@@ -13,15 +13,212 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+import requests
 from eth_account import Account
 from web3 import Web3
-from web3.exceptions import TimeExhausted
+from web3.exceptions import ContractLogicError, TimeExhausted, TransactionNotFound
 from web3.middleware import ExtraDataToPOAMiddleware
 
 from reference.protocol import job_header
 
+from .safety import mask_url, register_url, scrub
+
 ABI_DIR = Path(__file__).with_name("abi")
 SUBMIT_GAS = 1_400_000
+
+SHARED_KEY_WARNING = ("WARNING: this gas wallet seems to be used by another miner; use one gas wallet per PC. If you "
+                      "copied the miner folder from another PC, delete proofminer-gas-wallet.env in the copy and start "
+                      "it again so it creates its own gas wallet.")
+
+# Node answers, lowercased, that mean "this exact transaction is already in the pool" ...
+_KNOWN = ("already known", "already imported", "known transaction", "alreadyknown")
+# ... or "this nonce is taken" (mined, or another transaction with it is pending).
+_NONCE_USED = ("nonce too low", "nonce is too low", "replacement transaction underpriced", "nonce has already been used")
+# Network or provider trouble that is worth retrying.
+_TRANSIENT = ("timeout", "timed out", "connection", "temporarily", "unavailable", "rate limit", "too many requests",
+              "429", "502", "503", "504", "limit exceeded", "busy", "reset by peer", "try again", "eof occurred")
+
+
+class NothingToClaim(RuntimeError):
+    """Every requested epoch is already claimed on-chain."""
+
+
+class ClaimWouldRevert(RuntimeError):
+    """Gas estimation reverts for every remaining epoch, so no transaction was sent."""
+
+
+class _NonceRetry(Exception):
+    """The nonce was taken by another sender; retry with the resynchronised nonce."""
+
+
+def _err_text(exc: BaseException) -> str:
+    return str(exc).lower()
+
+
+def is_transient(exc: BaseException) -> bool:
+    if isinstance(exc, (_NonceRetry, requests.exceptions.ConnectionError, requests.exceptions.Timeout,
+                        ConnectionError, TimeoutError)):
+        return True
+    if isinstance(exc, ContractLogicError):
+        return False
+    return any(h in _err_text(exc) for h in _TRANSIENT)
+
+
+def is_revert(exc: BaseException) -> bool:
+    return isinstance(exc, ContractLogicError) or "revert" in _err_text(exc)
+
+
+class Sender:
+    """Signs and sends transactions for one gas key, one at a time.
+
+    - The nonce is tracked locally (initialised from the node's `pending` count), because load-balanced public
+      endpoints often answer `pending` from a node that has not seen the previous transaction yet.
+    - Network errors are retried with backoff until `deadline` (local clock), with the same signed transaction.
+    - "already known" means an earlier attempt reached the node; "nonce too low" is resolved by looking up the
+      transactions this call signed by hash, then resynchronising the nonce.
+    - A nonce that moves without us means another process uses the same key: `on_warning` is called.
+    """
+
+    RETRY_S = 60.0          # default retry budget for sends without a deadline
+    BACKOFF_MAX_S = 15.0
+    WARN_EVERY_S = 600.0
+
+    def __init__(self, w3, account, chain_id: int, on_warning=None, sleep=time.sleep):
+        self.w3, self.account, self.chain_id = w3, account, chain_id
+        self.lock = threading.Lock()
+        self.on_warning = on_warning or (lambda msg: print(msg, flush=True))
+        self.sleep = sleep
+        self._nonce: int | None = None     # next nonce we will use
+        self._maybe_used: set[int] = set() # nonces whose send failed ambiguously (may have reached the node)
+        self._last_warn = 0.0
+        self.shared_key_warnings = 0
+        self.retries = 0
+
+    # -- nonce bookkeeping -----------------------------------------------------------------------
+    def _expected(self) -> int:
+        return max([self._nonce or 0] + [n + 1 for n in self._maybe_used])
+
+    def _warn_shared(self) -> None:
+        self.shared_key_warnings += 1
+        if time.time() - self._last_warn >= self.WARN_EVERY_S:
+            self._last_warn = time.time()
+            self.on_warning(SHARED_KEY_WARNING)
+
+    def _next_nonce(self) -> int:
+        on_chain = self.w3.eth.get_transaction_count(self.account.address, "pending")
+        if self._nonce is None:
+            self._nonce = on_chain
+        else:
+            if on_chain > self._expected():
+                self._warn_shared()
+            self._nonce = max(self._nonce, on_chain)
+        return self._nonce
+
+    def _used(self, nonce: int) -> None:
+        self._nonce = max(self._nonce or 0, nonce + 1)
+        self._maybe_used = {n for n in self._maybe_used if n > nonce}
+
+    def check_shared_key(self) -> bool:
+        """Periodic check between sends: a mined nonce beyond what this process sent means another sender.
+        Returns True if that was detected now."""
+        if self.account is None or not self.lock.acquire(blocking=False):
+            return False
+        try:
+            if self._nonce is None:
+                return False
+            mined = self.w3.eth.get_transaction_count(self.account.address, "latest")
+            if mined > self._expected():
+                self._warn_shared()
+                self._nonce = mined
+                self._maybe_used.clear()
+                return True
+            return False
+        finally:
+            self.lock.release()
+
+    def _known(self, tx_hash) -> bool:
+        """True if the node has this transaction, mined or pending."""
+        for get in (self.w3.eth.get_transaction_receipt, self.w3.eth.get_transaction):
+            try:
+                if get(tx_hash):
+                    return True
+            except TransactionNotFound:
+                pass
+            except Exception:  # some endpoints error instead of "not found"
+                pass
+        return False
+
+    # -- sending ---------------------------------------------------------------------------------
+    def _send_once(self, fn, gas: int, st: dict):
+        for n, h in reversed(st["signed"]):  # retry: an earlier attempt may have reached the node after all
+            if self._known(h):
+                self._used(n)
+                return h
+        nonce = self._next_nonce()
+        if st.get("gas_price") is None:
+            st["gas_price"] = self.w3.eth.gas_price
+        tx = fn.build_transaction({"from": self.account.address, "nonce": nonce, "gas": gas,
+                                   "gasPrice": st["gas_price"], "chainId": self.chain_id})
+        signed = self.account.sign_transaction(tx)
+        st["signed"].append((nonce, signed.hash))
+        try:
+            self.w3.eth.send_raw_transaction(signed.raw_transaction)
+        except Exception as exc:
+            msg = _err_text(exc)
+            if any(h in msg for h in _KNOWN):
+                pass  # an earlier attempt of this exact transaction already reached the node
+            elif any(h in msg for h in _NONCE_USED):
+                for n, h in reversed(st["signed"]):  # one of our own earlier attempts may hold the nonce
+                    if self._known(h):
+                        self._used(n)
+                        return h
+                # Not ours: another sender used this nonce. Resync and try again with the next free nonce.
+                self._warn_shared()
+                self._nonce = max(nonce + 1, self.w3.eth.get_transaction_count(self.account.address, "pending"))
+                raise _NonceRetry(str(exc)) from exc
+            else:
+                if is_transient(exc):
+                    self._maybe_used.add(nonce)
+                raise
+        self._used(nonce)
+        return signed.hash
+
+    def send(self, fn, gas: int, deadline: float | None = None) -> dict:
+        """Sends `fn` and waits for its receipt. Transient errors are retried until `deadline` (time.time())."""
+        if self.account is None:
+            raise RuntimeError("a submitter key is required to send transactions")
+        deadline = time.time() + self.RETRY_S if deadline is None else deadline
+        with self.lock:  # one key, one nonce sequence: never send two transactions concurrently
+            st, delay = {"gas_price": None, "signed": []}, 1.0
+            while True:
+                try:
+                    tx_hash = self._send_once(fn, gas, st)
+                    break
+                except Exception as exc:
+                    if not is_transient(exc) or time.time() + delay > deadline:
+                        raise
+                    self.retries += 1
+                    self.sleep(delay)
+                    delay = min(delay * 2, self.BACKOFF_MAX_S)
+            try:
+                return self.wait_receipt(tx_hash)
+            except TimeExhausted:
+                self._nonce = None  # not mined in time: it may have been dropped, so resync from the node
+                raise
+
+    def wait_receipt(self, tx_hash, timeout: float = 180) -> dict:
+        """Waits for a receipt, retrying transient RPC errors: some endpoints answer a lookup of a just-sent
+        transaction with an error instead of "not found", and the transaction is already on its way."""
+        deadline = time.time() + timeout
+        while True:
+            try:
+                return self.w3.eth.wait_for_transaction_receipt(tx_hash, timeout=max(1.0, deadline - time.time()))
+            except TimeExhausted:
+                raise
+            except Exception:
+                if time.time() >= deadline:
+                    raise
+                time.sleep(1.0)
 
 
 @dataclass
@@ -47,12 +244,15 @@ def _header(chain_id, contract, epoch, challenge, beneficiary, tip_bps, difficul
 
 
 class Chain:
-    def __init__(self, rpc: str, contract: str, submitter_key: str | None = None, block_tag: str = "auto"):
+    def __init__(self, rpc: str, contract: str, submitter_key: str | None = None, block_tag: str = "auto",
+                 on_warning=None):
+        register_url(rpc)  # never print the full URL: provider URLs often contain an API key
+        self.rpc_display = mask_url(rpc)
         self.w3 = Web3(Web3.HTTPProvider(rpc, request_kwargs={"timeout": 30}))
         # BSC headers carry validator data in extraData (217+ bytes); accept it as web3 does for POA chains.
         self.w3.middleware_onion.inject(ExtraDataToPOAMiddleware, layer=0)
         if not self.w3.is_connected():
-            raise ConnectionError(f"cannot reach RPC {rpc}")
+            raise ConnectionError(f"cannot reach RPC {self.rpc_display}")
         self.address = Web3.to_checksum_address(contract)
         self.mining = self.w3.eth.contract(self.address, abi=json.loads((ABI_DIR / "ProofMining.json").read_text()))
         token = self.mining.functions.token().call()
@@ -64,8 +264,9 @@ class Chain:
         # On BSC (56 mainnet, 97 testnet) jobs are read at the fast-finality "finalized" tag, so a
         # challenge we mine against can't be reorganized away.
         self.block_tag = ("finalized" if self.chain_id in (56, 97) else "latest") if block_tag == "auto" else block_tag
-        self._send_lock = threading.Lock()
         self.account = Account.from_key(submitter_key) if submitter_key else None
+        self.sender = Sender(self.w3, self.account, self.chain_id, on_warning)
+        self._send_lock = self.sender.lock
         f = self.mining.functions
         self.table_size = f.tableSize().call()
         self.epoch_length = f.epochLength().call()
@@ -173,42 +374,37 @@ class Chain:
         return out
 
     # -- writes ----------------------------------------------------------------------------------
-    def _send(self, fn, gas: int) -> dict:
-        if self.account is None:
-            raise RuntimeError("a submitter key is required to send transactions")
-        with self._send_lock:  # one key, one nonce sequence: never send two transactions concurrently
-            tx = fn.build_transaction(
-                {
-                    "from": self.account.address,
-                    "nonce": self.w3.eth.get_transaction_count(self.account.address, "pending"),
-                    "gas": gas,
-                    "gasPrice": self.w3.eth.gas_price,
-                    "chainId": self.chain_id,
-                }
-            )
-            signed = self.account.sign_transaction(tx)
-            tx_hash = self.w3.eth.send_raw_transaction(signed.raw_transaction)
-            return self.wait_receipt(tx_hash)
+    def _send(self, fn, gas: int, deadline: float | None = None) -> dict:
+        return self.sender.send(fn, gas, deadline)
 
     def wait_receipt(self, tx_hash, timeout: float = 180) -> dict:
-        """Waits for a receipt, retrying transient RPC errors: some endpoints answer a lookup of a just-sent
-        transaction with an error instead of "not found", and the transaction is already on its way."""
-        deadline = time.time() + timeout
-        while True:
-            try:
-                return self.w3.eth.wait_for_transaction_receipt(tx_hash, timeout=max(1.0, deadline - time.time()))
-            except TimeExhausted:
-                raise
-            except Exception:
-                if time.time() >= deadline:
-                    raise
-                time.sleep(1.0)
+        return self.sender.wait_receipt(tx_hash, timeout)
 
-    def open_epoch(self) -> dict:
-        return self._send(self.mining.functions.openEpoch(), 200_000)
+    def set_warning_handler(self, fn) -> None:
+        self.sender.on_warning = fn
 
-    def submit(self, epoch: int, beneficiary: str, tip_bps: int, nonce: int, difficulty: int) -> dict:
-        return self._send(self.mining.functions.submit(epoch, beneficiary, tip_bps, nonce, difficulty), SUBMIT_GAS)
+    def check_shared_key(self) -> bool:
+        return self.sender.check_shared_key()
+
+    def gas_balance(self) -> int:
+        """BNB balance of the gas wallet (wei)."""
+        return self.w3.eth.get_balance(self.account.address)
+
+    def submit_cost(self) -> int:
+        """Balance the node requires to accept one submit: gas limit times the current gas price (wei)."""
+        return SUBMIT_GAS * self.w3.eth.gas_price
+
+    def epoch_opened(self, epoch: int) -> bool:
+        """Whether `epoch` is already opened at the latest block (the job reads lag behind at 'finalized')."""
+        f = self.mining.functions
+        return bool(f.started().call(block_identifier="latest")) and f.lastOpenedEpoch().call(block_identifier="latest") >= epoch
+
+    def open_epoch(self, deadline: float | None = None) -> dict:
+        return self._send(self.mining.functions.openEpoch(), 200_000, deadline)
+
+    def submit(self, epoch: int, beneficiary: str, tip_bps: int, nonce: int, difficulty: int,
+               deadline: float | None = None) -> dict:
+        return self._send(self.mining.functions.submit(epoch, beneficiary, tip_bps, nonce, difficulty), SUBMIT_GAS, deadline)
 
     # -- mining lots (owner actions; sign with the beneficiary's own key) ---------------------------
     def lots_status(self, account: str) -> dict:
@@ -226,10 +422,46 @@ class Chain:
     def redeem_lots(self, ids: list[int]) -> dict:
         return self._send(self.lots.functions.redeemMany(ids), 60_000 + 70_000 * len(ids))
 
-    def claim_many(self, epochs: list[int], account: str) -> dict:
+    def _claim_gas(self, epochs: list[int], account: str) -> int:
+        """Gas for claimMany (cost depends on lots, mining fee, first-time holders). Raises on a revert; falls
+        back to a formula only when the estimate fails for another reason (network)."""
         fn = self.mining.functions.claimMany(epochs, account)
-        try:  # claim cost depends on the deployment (lots, mining fee, first-time holders): estimate it
-            gas = int(fn.estimate_gas({"from": self.account.address}) * 1.3)
-        except Exception:
-            gas = 150_000 + 150_000 * len(epochs)
-        return self._send(fn, gas)
+        try:
+            return int(fn.estimate_gas({"from": self.account.address}) * 1.3)
+        except Exception as exc:
+            if is_revert(exc):
+                raise
+            return 150_000 + 150_000 * len(epochs)
+
+    def claim_many(self, epochs: list[int], account: str) -> dict:
+        """Claims `epochs` for `account`. A transaction expected to fail is never sent: if the estimate reverts,
+        epochs already claimed on-chain are dropped, then any epoch that reverts on its own. Raises NothingToClaim
+        or ClaimWouldRevert when nothing is left."""
+        f = self.mining.functions
+        epochs = list(epochs)
+        try:
+            gas = self._claim_gas(epochs, account)
+        except Exception as exc:
+            if not is_revert(exc):
+                raise
+            epochs = [e for e in epochs if not f.claimed(e, account).call()]
+            if not epochs:
+                raise NothingToClaim(f"all requested epochs are already claimed for {account}") from exc
+            try:
+                gas = self._claim_gas(epochs, account)
+            except Exception as exc2:
+                if not is_revert(exc2):
+                    raise
+                ok = []
+                for e in epochs:
+                    try:
+                        self._claim_gas([e], account)
+                        ok.append(e)
+                    except Exception:
+                        pass
+                if not ok:
+                    raise ClaimWouldRevert(f"claiming epochs {epochs} for {account} would fail "
+                                           f"({scrub(str(exc2))[:160]}); no transaction sent") from exc2
+                epochs = ok
+                gas = self._claim_gas(epochs, account)
+        return self._send(f.claimMany(epochs, account), gas)

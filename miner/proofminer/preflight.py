@@ -102,20 +102,25 @@ def gpu_memory(device_name: str, ordinal: int = 0) -> tuple[int | None, int | No
         return None, None
 
 
-def check(table_size: int, device_name: str, ordinal: int = 0) -> PreflightResult:
+def check(table_size: int, device_name: str, ordinal: int = 0, gpu_tables: int = 1,
+          host_tables: int = 1) -> PreflightResult:
+    """Checks one GPU. `gpu_tables` tables will live on this GPU (normally 1); `host_tables` tables in total are
+    backed by system commit (one per mining device on Windows)."""
     table = table_size * ELEMENT_BYTES
     host = host_memory()
     vram_total, vram_free = gpu_memory(device_name, ordinal)
     res = PreflightResult(True, table, host, vram_total, vram_free)
+    if gpu_tables > 1:
+        res.notes.append(f"{gpu_tables} tables on this GPU (it is listed more than once)")
     if vram_free is not None:
-        need = table + VRAM_MARGIN
+        need = table * gpu_tables + VRAM_MARGIN
         if vram_free < need:
             res.problems.append(f"GPU has {vram_free / GIB:.2f} GiB free VRAM; the table needs {need / GIB:.2f} GiB "
                                 f"including margin. Close GPU-heavy applications (browsers, games, overlays) and retry.")
     else:
         res.notes.append("VRAM could not be measured (non-NVIDIA or NVML unavailable); relying on the driver")
     if host is not None:
-        need = table + COMMIT_MARGIN
+        need = table * host_tables + COMMIT_MARGIN
         if host.commit_available < need:
             res.problems.append(f"system commit available is {host.commit_available / GIB:.2f} GiB; the GPU driver backs "
                                 f"the table with commit, so {need / GIB:.2f} GiB is needed. Close memory-heavy "
