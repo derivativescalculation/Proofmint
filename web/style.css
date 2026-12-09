@@ -260,10 +260,38 @@ td a:not(.addr):not(.btn):hover { border-color: var(--accent); }
 .pills a.on { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
 @media (max-width: 900px) { .mcards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mgrid { grid-template-columns: minmax(0, 1fr); } .mchart { --ch: 190px; } }
 @media (max-width: 420px) { .mcard .v { font-size: 21px; } .ring { width: 104px; } }
-.dl-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg-2); flex-wrap: wrap; }
-.dl-row > div { display: grid; gap: 4px; }
-.dl-row b { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
-.dl-row .muted { font-size: 13px; }
+.mine-hero { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 14px; align-items: stretch; }
+.dl-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 24px; display: flex; flex-direction: column; justify-content: center; gap: 16px; min-width: 0; }
+.dl-meta { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12px; }
+.dl-card h2 { margin: 2px 0 0; font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
+.dl-card > p { margin: -6px 0 4px; color: var(--muted); font-size: 13.5px; }
+.dl-links { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; }
+.dl-links a { color: var(--muted); }
+.dl-links a:hover { color: var(--text); }
+.sha { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--bg-2); font-size: 12px; }
+.sha span { font: 500 10.5px var(--mono); letter-spacing: .08em; color: var(--faint); }
+.sha code { font: 400 12px var(--mono); color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cmd { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.cmd input { position: absolute; opacity: 0; pointer-events: none; }
+.cmd label { padding: 5px 11px; border-radius: 7px; font-size: 12.5px; color: var(--muted); cursor: pointer; border: 1px solid var(--line-2); }
+.cmd input:checked + label { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.cmd input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cmd > div { display: none; width: 100%; margin-top: 6px; }
+.cmd pre.code { white-space: pre; overflow-x: auto; overflow-wrap: normal; }
+.video-card { display: flex; flex-direction: column; }
+.video-card video { flex: 1; min-height: 0; object-fit: contain; }
+.cmd > div p { margin: 8px 0 0; font-size: 12px; }
+#cmd-win:checked ~ .cmd-win, #cmd-lin:checked ~ .cmd-lin { display: block; }
+.video-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; min-width: 0; }
+.video-card video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; }
+.video-cap { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 12px 16px; font-size: 13px; flex-wrap: wrap; }
+.steps3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+.steps3 > div { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; }
+.steps3 b { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font: 600 12px var(--mono); }
+.steps3 h3 { margin: 12px 0 6px; font-size: 14.5px; font-weight: 600; letter-spacing: -.01em; }
+.steps3 p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.ask { margin-top: 14px; }
+@media (max-width: 900px) { .mine-hero, .steps3 { grid-template-columns: minmax(0, 1fr); } .video-card { order: -1; } }
 .faq details { border-bottom: 1px solid var(--line-soft); }
 .faq details:last-child { border-bottom: 0; }
 .faq summary { cursor: pointer; list-style: none; padding: 12px 0; font-weight: 500; font-size: 13.5px; display: flex; justify-content: space-between; gap: 12px; }

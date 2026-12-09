@@ -43,7 +43,8 @@ from indexer.indexer import ABI, indexed_contracts, web3  # noqa: E402
 WEB = ROOT / "web"
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
                 ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon",
-                ".woff2": "font/woff2"}
+                ".woff2": "font/woff2", ".mp4": "video/mp4", ".jpg": "image/jpeg", ".webp": "image/webp", ".vtt": "text/vtt; charset=utf-8"}
+MEDIA = {".mp4", ".jpg", ".webp", ".png"}  # already compressed: never gzip; video supports byte ranges (Safari requires them)
 STATIC_CACHE: dict = {}  # web/ is part of the image, so file contents never change while the process runs
 
 
@@ -389,8 +390,8 @@ def make_handler(api: Api, assistant):
         def _gzip_ok(self):
             return "gzip" in self.headers.get("Accept-Encoding", "")
 
-        def _send(self, status, body, ctype, cache, extra=()):
-            if len(body) > 1024 and self._gzip_ok():
+        def _send(self, status, body, ctype, cache, extra=(), compress=True):
+            if compress and len(body) > 1024 and self._gzip_ok():
                 body = gzip.compress(body, 6)
                 extra = (*extra, ("Content-Encoding", "gzip"))
             self.send_response(status)
@@ -418,8 +419,20 @@ def make_handler(api: Api, assistant):
                 body = STATIC_CACHE[f] = f.read_bytes()
             ctype = STATIC_TYPES.get(f.suffix, "application/octet-stream")
             cache = ("public, max-age=31536000, immutable" if rel.startswith(("vendor/", "fonts/"))
-                     else "public, max-age=86400" if rel.startswith("wallets/") else "no-cache")
-            self._send(200, body, ctype, cache, (("X-Content-Type-Options", "nosniff"),))
+                     else "public, max-age=86400" if rel.startswith(("wallets/", "media/")) else "no-cache")
+            extra = (("X-Content-Type-Options", "nosniff"), ("Accept-Ranges", "bytes"))
+            rng = self.headers.get("Range", "")
+            if f.suffix in MEDIA and rng.startswith("bytes=") and "," not in rng:
+                a, _, b = rng[6:].partition("-")
+                try:
+                    start, end = (int(a), int(b) if b else len(body) - 1) if a else (len(body) - int(b), len(body) - 1)
+                except ValueError:
+                    start, end = -1, -1
+                if not (0 <= start <= end) or start >= len(body):
+                    return self._send(416, b"", ctype, cache, (*extra, ("Content-Range", f"bytes */{len(body)}")), compress=False)
+                end = min(end, len(body) - 1)
+                return self._send(206, body[start:end + 1], ctype, cache, (*extra, ("Content-Range", f"bytes {start}-{end}/{len(body)}")), compress=False)
+            self._send(200, body, ctype, cache, extra, compress=f.suffix not in MEDIA)
 
         def log_message(self, *a):
             pass

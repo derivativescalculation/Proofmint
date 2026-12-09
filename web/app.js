@@ -844,59 +844,79 @@
   }
 
   // ------------------------------------------------------------------------------------------- mine
-  const RELEASES = "https://github.com/derivativescalculation/Proofmint/releases/latest";
+  const REL = {
+    version: "1.0.0", size: "32.7 MB",
+    zip: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.0/ProofMint-Miner-1.0.0-windows-x64.zip",
+    sums: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.0/SHA256SUMS.txt",
+    page: "https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.0",
+    repo: "https://github.com/derivativescalculation/Proofmint",
+    guide: "https://github.com/derivativescalculation/Proofmint/blob/main/docs/MINING.md",
+    sha256: "d0fce52640b05b73ddc140f7650ad996cf3e6528a4b2ca105f624a79c6678e07",
+  };
   const FAQ = (c) => [
-    ["When does mining start?", `${new Date(c.genesis * 1000).toUTCString().replace("GMT", "UTC")}. The miner can run before that and starts by itself.`],
-    ["How much do I earn?", `Each hour's reward is shared by all miners in proportion to verified work: ${emissionRule(c)}. Miners receive ${c.miningFeeBps ? 100 - c.miningFeeBps / 100 : 100}%. Use the estimate on this page.`],
-    ["Do I need BNB?", "Only a little, in the miner's gas wallet: about 0.00006 BNB per proof and 0.00002 BNB per claim. Your payout wallet needs none."],
-    ["Where do my rewards go?", "To your payout address. The miner claims them every few hours; then withdraw them as PROOF on Portfolio, or keep them as mining lots (NFTs worth 10 PROOF each)."],
+    ["When does mining start?", `${new Date(c.genesis * 1000).toUTCString().replace("GMT", "UTC")}. Start the miner any time before; it waits and begins by itself.`],
+    ["How much do I earn?", `Each hour's reward is shared by everyone mining, in proportion to verified work: ${emissionRule(c)}. Miners receive ${c.miningFeeBps ? 100 - c.miningFeeBps / 100 : 100}%. Nothing is guaranteed; use the estimate above.`],
+    ["Do I need BNB?", "A little, in the miner's gas wallet: about 0.00006 BNB per proof and 0.00002 BNB per claim. Your payout wallet needs none."],
+    ["Where do rewards go?", "To your payout address. The miner claims them every few hours. Withdraw them as PROOF on Portfolio, or keep them as mining lots (NFTs worth 10 PROOF each)."],
     ["When can I trade?", c.marketOpensAt ? `The marketplace opens ${new Date(c.marketOpensAt * 1000).toUTCString().replace("GMT", "UTC")}, a week after mining starts.` : "Now, on the Trade page."],
-    ["Which GPUs work?", "Most NVIDIA, AMD and Intel GPUs with 4 GB of video memory or more and a current driver. The miner checks memory before it starts."],
-    ["My antivirus warns about the miner", "Unsigned GPU miners are often flagged. The source is public, and the release has SHA-256 checksums so you can verify the file."],
-    ["Is the gas wallet safe?", "It lives in proofminer-gas-wallet.env next to the program and only ever holds a little BNB for fees. Rewards never go to it."],
+    ["Which GPUs work?", "A GPU with 4 GB of memory or more and an OpenCL driver (current NVIDIA, AMD or Intel drivers include one). Tested so far on an NVIDIA GTX 1660 SUPER. The miner checks memory before it starts."],
+    ["My antivirus warns about the miner", "The build is not code-signed yet, and GPU miners are often flagged. The source is public; check the download's SHA-256 against the release."],
+    ["Is the gas wallet safe?", "Its key stays in proofminer-gas-wallet.env next to the program and is never sent anywhere. Keep only a little BNB on it and never share the file. Rewards never go to it."],
   ];
 
   async function mine() {
     const c = st.cfg;
     const code = (txt) => `<pre class="code">${txt}${copyBtn(txt.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"'))}</pre>`;
-    return `${head(`Mine ${sym()}`, "Autolykos v2 on your GPU. Every proof is verified on-chain.", "", "Get started")}
-      ${c.notice ? `<div class="panel panel-b mt" style="margin:-4px 0 16px;color:var(--warn);font-size:13px">${esc(c.notice)} Mining this deployment costs gas and earns no reward of value.</div>` : ""}
-      <div class="cols wide-left">
-        <div class="stack">
-        ${panel("Get the miner", `<div class="panel-b">
-          <div class="dl-row">
-            <div><b>ProofMint Miner for Windows</b><span class="muted">One download, no setup tools. Works with NVIDIA, AMD and Intel GPUs (4 GB+).</span></div>
-            <a class="btn primary lg" href="${RELEASES}" target="_blank" rel="noopener">Download <span class="arrow">↓</span></a>
-          </div>
-          <div class="steps" style="margin-top:22px">
-            <div class="step"><b>1</b><div><h3>Unzip and run ProofMint-Miner.exe</h3><p>Check the download against SHA256SUMS.txt on the release page.</p></div></div>
-            <div class="step"><b>2</b><div><h3>Enter your payout address</h3><p>Your own wallet (MetaMask, Trust, OKX…). Rewards go there; it needs no BNB.</p></div></div>
-            <div class="step"><b>3</b><div><h3>Send a little BNB to the gas wallet it shows</h3><p>About 0.005 BNB covers roughly 90 proofs. The gas wallet is created on your PC and only pays network fees.</p></div></div>
-            <div class="step"><b>4</b><div><h3>That's it</h3><p>Mining starts by itself and finished epochs are claimed automatically. Withdraw rewards on <a href="#/portfolio" style="color:var(--accent)">Portfolio</a>.</p></div></div>
-          </div>
-          <details class="more-info"><summary>Linux or from source ↓</summary>${code(`git clone https://github.com/derivativescalculation/Proofmint && cd Proofmint
+    const ext = (href, label) => `<a href="${href}" target="_blank" rel="noopener">${label} <span class="arrow">↗</span></a>`;
+    const opens = c.genesis > chainNow() ? `Mining opens ${new Date(c.genesis * 1000).toUTCString().slice(5, 22)} UTC.` : "Mining is live.";
+    const win = `$ProgressPreference = "SilentlyContinue"
+iwr ${REL.zip} -OutFile ProofMint-Miner.zip
+if ((Get-FileHash ProofMint-Miner.zip).Hash -ne "${REL.sha256.toUpperCase()}") { throw "checksum mismatch" }
+Expand-Archive ProofMint-Miner.zip -DestinationPath . -Force
+.\\ProofMint-Miner\\ProofMint-Miner.exe`;
+    const lin = `git clone ${REL.repo} && cd Proofmint
+python3 -m venv .venv && . .venv/bin/activate
 pip install -r miner/requirements.txt
 export PYTHONPATH="$PWD:$PWD/miner"
-python -m proofminer selftest        <span class="c"># checks your GPU against the reference</span>
-python -m proofminer.app             <span class="c"># same first-run setup as the Windows app</span>`)}</details>
-        </div>`)}
-        ${panel("Questions", `<div class="panel-b faq">${FAQ(c).map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("")}</div>`)}
-        </div>
-        <div class="stack">
-          ${panel("Parameters", `<div class="panel-b"><dl class="kv">
-            <dt>Epoch</dt><dd>${dur(c.epochLength)} + ${dur(c.submissionGrace)} grace</dd>
-            <dt>Reward / epoch</dt><dd>${emissionRule(c)}</dd>
-            <dt>Supply cap</dt><dd>${tok(c.maxSupply || c.cap, 0)} ${sym()}${c.tiers && c.tiers.length ? ", mining ends at the cap" : ""}</dd>
-            <dt>Mining fee</dt><dd>${c.miningFeeBps ? `${c.miningFeeBps / 100}% of rewards to the treasury` : "none"}</dd>
-            <dt>GPU memory</dt><dd>${(c.tableSize * 31 / 2 ** 30).toFixed(1)} GiB table</dd>
-            ${c.contracts.MiningLots ? `<dt>Lot size</dt><dd>${tok(c.lotSize)} ${sym()}</dd>` : ""}</dl></div>`)}
-          ${panel("Estimate", `<form data-form="profit" class="panel-b">
+python -m proofminer selftest    <span class="c"># GPU must match the reference</span>
+python -m proofminer.app         <span class="c"># same setup as the Windows app</span>`;
+    return `${head(`Mine ${sym()}`, `Your GPU, every proof verified on-chain. ${opens}`, "", "Get started")}
+      ${c.notice ? `<div class="panel panel-b mt" style="margin:-4px 0 16px;color:var(--warn);font-size:13px">${esc(c.notice)} Mining this deployment costs gas and earns no reward of value.</div>` : ""}
+      <div class="mine-hero">
+        <section class="dl-card">
+          <div class="dl-meta"><span class="tag">Windows 10 / 11 · x64</span><span class="faint mono">v${REL.version} · ${REL.size}</span></div>
+          <h2>ProofMint Miner</h2>
+          <p>One file. No setup tools. Needs a GPU with 4 GB+ memory.</p>
+          <a class="btn primary lg block" href="${REL.zip}" download>Download for Windows <span class="arrow">↓</span></a>
+          <div class="dl-links">${ext(REL.page, "Release notes")}${ext(REL.repo, "Source code")}${ext(REL.guide, "Full guide")}</div>
+          <div class="sha"><span>SHA-256</span><code title="${REL.sha256}">${REL.sha256.slice(0, 12)}…${REL.sha256.slice(-8)}</code>${copyBtn(REL.sha256)}</div>
+        </section>
+        <section class="video-card">
+          <video controls playsinline preload="metadata" poster="media/tutorial-poster.jpg"><source src="media/tutorial.mp4" type="video/mp4"></video>
+          <div class="video-cap"><b>Setup walkthrough</b><span class="faint">Download, payout address, gas wallet, mining, automatic claims</span></div>
+        </section>
+      </div>
+      <div class="steps3">
+        <div><b>1</b><h3>Run the miner</h3><p>Unzip and open ProofMint-Miner.exe.</p></div>
+        <div><b>2</b><h3>Paste your payout address</h3><p>Your own wallet. Rewards go there; it needs no BNB.</p></div>
+        <div><b>3</b><h3>Fund the gas wallet</h3><p>Send about 0.005 BNB to the address it shows. Mining and claims then run by themselves.</p></div>
+      </div>
+      <div class="mt">
+      ${panel("Command line", `<div class="panel-b"><div class="cmd">
+            <input type="radio" name="cmdos" id="cmd-win" checked><label for="cmd-win">Windows · PowerShell</label>
+            <input type="radio" name="cmdos" id="cmd-lin"><label for="cmd-lin">Linux · from source</label>
+            <div class="cmd-win">${code(win)}<p class="faint">Downloads from GitHub, checks the SHA-256, unzips and starts the miner.</p></div>
+            <div class="cmd-lin">${code(lin)}<p class="faint">Linux runs from source and has not been tested on Linux hardware yet.</p></div>
+          </div></div>`, '<span class="faint" style="font-size:12.5px">No browser download needed</span>')}
+      </div>
+      <div class="cols mt">
+        ${panel("Estimate", `<form data-form="profit" class="panel-b">
             <div class="grid2">${field("Hashrate", inp("hashrate_mhs", 'inputmode="decimal" value="45"', "MH/s"))}${field(`${sym()} price`, inp("proof_usd", 'inputmode="decimal" value="0"', "$"))}</div>
             <input type="hidden" name="power_w" value="0"><input type="hidden" name="kwh_usd" value="0">
             <div class="grid2">${field("BNB price", inp("bnb_usd", 'inputmode="decimal" value="600"', "$"))}${field("Proofs per epoch", inp("submissions_per_epoch", 'inputmode="decimal" value="2"', "tx"), '<span class="faint">fewer = less gas</span>')}</div>
             <div class="summary" id="profit"></div><button class="btn block">Estimate</button></form>`)}
-          ${panel("Assistant", `<form data-form="assist" class="panel-b"><div class="inline"><div class="input" style="flex:1"><input name="question" placeholder="Ask about your setup or an error" autocomplete="off"></div><button class="btn">Ask</button></div><div id="assist"></div></form>`)}
-        </div>
+        ${panel("Questions", `<div class="panel-b faq">${FAQ(c).map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("")}
+            <form data-form="assist" class="ask"><div class="inline"><div class="input" style="flex:1"><input name="question" placeholder="Still stuck? Ask about your setup or an error" autocomplete="off"></div><button class="btn">Ask</button></div><div id="assist"></div></form></div>`)}
       </div>`;
   }
 
@@ -1014,7 +1034,7 @@ python -m proofminer.app             <span class="c"># same first-run setup as t
         <div class="est-sub"><span>claiming rewards: about $0.01 per claim, any time</span></div>
         ${price > 0
           ? `<div><span>Value / day</span><b>${usd(p.revenue_usd_per_day)}</b></div>
-             <div><span>Profit / day</span><b class="${p.profit_usd_per_day >= 0 ? "up" : "down"}">${usd(p.profit_usd_per_day)}</b></div>`
+             <div><span>Profit / day, before electricity</span><b class="${p.profit_usd_per_day >= 0 ? "up" : "down"}">${usd(p.profit_usd_per_day)}</b></div>`
           : `<div class="muted" style="display:block">Enter a ${sym()} price to see profit.</div>`}
         ${!p.network_hashrate ? `<div class="muted" style="display:block">Early on, the reward is split between fewer miners. Your share falls as more join.</div>` : ""}`;
       return "stay";
