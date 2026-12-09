@@ -3,6 +3,6 @@
   "network": "BNB Smart Chain",
   "rpc": "https://bsc-dataseed.bnbchain.org",
   "contract": "0x74eC26c1f524AbB1b0CAa635d86ba8D100F48961",
-  "site": "https://proofmint-web-production.up.railway.app",
+  "site": "https://proofmint.io",
   "explorer": "https://bscscan.com"
 }

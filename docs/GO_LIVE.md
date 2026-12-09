@@ -68,11 +68,11 @@ and API. The owner chose to launch before Phase D (external audit), D-018; Phase
 |---|---|---|---|
 | E1 | Treasury owner | **Owner** | ✅ hot wallet 0x2309…7bb6 (owner's choice; a Safe was recommended) |
 | E2 | Launch deployer: fresh hardware-wallet or Safe-controlled key (not the `.env` test key), funded with ~0.02 BNB | **Owner** | ✅ not used: the deployer is the hot wallet 0x2309…7bb6 at the owner's request (D-018) |
-| E3 | Hosting on **Railway** (decided): one service runs indexer + API + web (`Dockerfile`, `railway.json`, docs/DEPLOY_RAILWAY.md); domain; production RPC with log access (paid provider) | **Owner** (domain, paid RPC) / Dev | 🔄 live on Railway (https://proofmint-web-production.up.railway.app) on the launch contracts (`PROOFMINT_SYSTEM_FILE=deployments/56-system.json`, verified 2026-12-09); custom domain and paid RPC pending |
+| E3 | Hosting on **Railway** (decided): one service runs indexer + API + web (`Dockerfile`, `railway.json`, docs/DEPLOY_RAILWAY.md); domain; production RPC with log access (paid provider) | **Owner** (domain, paid RPC) / Dev | ✅ live on Railway at https://proofmint.io (custom domain, HTTPS; Railway address still works) on the launch contracts (`PROOFMINT_SYSTEM_FILE=deployments/56-system.json`, verified 2026-12-09); paid RPC pending |
 | E4 | Official pool | **Owner** | ✅ not offered: no team-funded gas (D-019); pools and relayers are permissionless |
 | E5 | `ANTHROPIC_API_KEY` and spending limit for the assistant (optional; rule-based fallback otherwise) | **Owner** | ⬜ |
 | E6 | Source verification on BscScan (API key) / Sourcify for every contract | Dev | ✅ Sourcify exact match for all 6 (`tools/verify_sources.py`); BscScan badge needs a BscScan API key |
-| E7 | Release tag of the audited commit; signed miner release on GitHub | Dev | 🔄 v1.0.5 released with SHA-256 checksums; not code-signed (B9) |
+| E7 | Release tag of the audited commit; signed miner release on GitHub | Dev | 🔄 v1.0.6 released with SHA-256 checksums; not code-signed (B9) |
 | E8 | Announcement: contract addresses, mining start time (2026-12-09 08:30:00 UTC, D-023), docs, risk disclosures | **Owner** | ⬜ |
 
 ## Phase F — Launch and first 72 hours

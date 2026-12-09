@@ -1,6 +1,6 @@
 # Hosting on Railway
 
-**Live:** https://proofmint-web-production.up.railway.app. It runs Railway project `proofmint`, service
+**Live:** https://proofmint.io (custom domain; www.proofmint.io and https://proofmint-web-production.up.railway.app serve the same site). It runs Railway project `proofmint`, service
 `proofmint-web`, on the BSC mainnet launch contracts (`deployments/56-system.json`). The earlier tPROOF preview
 (`deployments/56-preview-system.json`) is no longer served.
 

@@ -66,7 +66,7 @@ def main() -> None:
     ap.add_argument("--log", type=Path, required=True)
     ap.add_argument("--version", required=True)
     ap.add_argument("--opens", required=True)
-    ap.add_argument("--site", default="proofmint-web-production.up.railway.app")
+    ap.add_argument("--site", default="proofmint.io")
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
     rects = json.loads((a.shots / "rects.json").read_text())

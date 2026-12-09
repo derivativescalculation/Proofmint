@@ -441,7 +441,8 @@
     const card = (k, v, sub) => `<div class="mcard"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
     const cards = `<div class="mcards">
       ${card("Unclaimed", P(d.unclaimed), d.unclaimedEpochs ? `${d.unclaimedEpochs} epoch${d.unclaimedEpochs > 1 ? "s" : ""} ready${me ? ' · <a href="#/portfolio">claim</a>' : ""}` : "pending payout")}
-      ${card("Hashrate · 1 h", hs(d.hashrate1h), '<span class="dot live"></span> updates live')}
+      ${d.hashrate1h > 0 ? card("Hashrate · 1 h", hs(d.hashrate1h), '<span class="dot live"></span> updates live')
+        : card("Hashrate · 1 h", "—", online ? "between proofs · rates come from proofs on-chain, see the 24 h rate" : "no proofs in the last hour")}
       ${card("Proofs · 24 h", d.proofs24h.toLocaleString("en-US"), `${pct(d.share24h)} of network work`)}
       ${card("Earnings · 24 h", P(d.estPerDay, 0), "at current share")}</div>`;
     const kv = (rows) => `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
@@ -886,13 +887,13 @@
   // ------------------------------------------------------------------------------------------- mine
   const TUTORIAL = { src: "media/tutorial.mp4", poster: "media/tutorial-poster.jpg", caption: "Download, payout address, gas wallet, mining and automatic claims · 1 min" };
   const REL = {
-    version: "1.0.5", size: "32.8 MB",
-    zip: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.5/ProofMint-Miner-1.0.5-windows-x64.zip",
-    sums: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.5/SHA256SUMS.txt",
-    page: "https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.5",
+    version: "1.0.6", size: "32.8 MB",
+    zip: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.6/ProofMint-Miner-1.0.6-windows-x64.zip",
+    sums: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.6/SHA256SUMS.txt",
+    page: "https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.6",
     repo: "https://github.com/derivativescalculation/Proofmint",
     guide: "https://github.com/derivativescalculation/Proofmint/blob/main/docs/MINING.md",
-    sha256: "811b46661761feba3b20ab2bd74c95e61839f81c641fba8a5e799bbf6e7cac31",
+    sha256: "309772425f80f7ab49ff58916751af3bbc95d7c71b4b3307d9b89077a091e419",
   };
   const FAQ = (c) => [
     ["When does mining start?", `${new Date(c.genesis * 1000).toUTCString().replace("GMT", "UTC")}. Start the miner any time before; it waits and begins by itself.`],

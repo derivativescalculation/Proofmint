@@ -10,8 +10,8 @@ GPU proof-of-work mining for **$PROOF**, verified and settled entirely on BNB Sm
 - Rewards can be taken as PROOF or as **mining lots**: transferable ERC-721 receipts, each fully backed by and redeemable once for a fixed amount of PROOF.
 - Every proof, challenge, claim, lot and mint can be re-derived by an **independent auditor** from public chain data.
 
-> **Status: deployed on BNB Smart Chain mainnet. Mining opens 2026-12-09 08:30:00 UTC.**
-> Site: https://proofmint-web-production.up.railway.app. The contracts are immutable, have no admin keys,
+> **Status: live on BNB Smart Chain mainnet. Mining opened 2026-12-09 08:30:00 UTC.**
+> Site: https://proofmint.io. The contracts are immutable, have no admin keys,
 > and are source-verified on Sourcify. They have **not had an external security audit** (owner decision,
 > docs/DECISIONS.md D-018). Use at your own risk; see `LICENSE`.
 > Status per component: [docs/STATUS.md](docs/STATUS.md).
@@ -50,8 +50,8 @@ Pre-launch rehearsal on a mainnet fork (same code; v3 start-time setting): [depl
 | Independent auditor (proofs, challenges, claims, lots, supply) | Implemented; mutation-tested |
 | Indexer, public API, AI mining assistant | Implemented; integration-tested against real chain activity |
 | Web app (`web/`): network, explorer, PROOF order book, lot market, portfolio (claims, lots), mining guide | Implemented; browser end-to-end test (headless Chrome, every action checked on-chain) |
-| Hosting: one container (indexer + API + web) on Railway | Live: https://proofmint-web-production.up.railway.app, on the mainnet launch contracts (`/api/config` returns the addresses above) |
-| Windows miner package | [Release v1.0.5](https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.5) with SHA-256 checksums; not code-signed (use 1.0.1 or later; 1.0.0 targets a retired deployment) |
+| Hosting: one container (indexer + API + web) on Railway | Live: https://proofmint.io (also https://proofmint-web-production.up.railway.app), on the mainnet launch contracts (`/api/config` returns the addresses above) |
+| Windows miner package | [Release v1.0.6](https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.6) with SHA-256 checksums; not code-signed (use 1.0.1 or later; 1.0.0 targets a retired deployment) |
 
 ## What has been tested, and what has not
 
@@ -65,7 +65,7 @@ Tested:
   The browser wallet there is an injected test wallet, not a real wallet extension.
 - The packaged Windows miner end to end on a local chain: first-run setup, proofs accepted, auto-claim paid out.
 - Live configuration: the site's `/api/config`, the packaged miner and the deployment record name the same contracts.
-  Check it yourself: `curl https://proofmint-web-production.up.railway.app/api/config`.
+  Check it yourself: `curl https://proofmint.io/api/config`.
 
 Not yet tested:
 - Transactions from real wallet apps (MetaMask, Trust, OKX…) against the live contracts. Mining opens on

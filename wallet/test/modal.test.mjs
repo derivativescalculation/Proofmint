@@ -1,5 +1,5 @@
 // Wallet modal checks on the running site (puppeteer + the installed Chrome).
-//   node test/modal.test.mjs https://proofmint-web-production.up.railway.app/
+//   node test/modal.test.mjs https://proofmint.io/
 import puppeteer, { KnownDevices } from "puppeteer-core";
 
 const SITE = process.argv[2] || "http://127.0.0.1:18095/";

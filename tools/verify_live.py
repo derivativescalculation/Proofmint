@@ -31,7 +31,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--system", type=Path, default=ROOT / "deployments/56-system.json")
     ap.add_argument("--rpc", default="https://bsc-dataseed.bnbchain.org")
-    ap.add_argument("--site", default="https://proofmint-web-production.up.railway.app")
+    ap.add_argument("--site", default="https://proofmint.io")
     ap.add_argument("--out", type=Path, default=ROOT / "deployments/56-live-verification.json")
     a = ap.parse_args()
     rec = json.loads(a.system.read_text())
