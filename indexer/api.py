@@ -67,6 +67,9 @@ class Api:
                     "contracts": {k: v for k, v in system.items() if k in ("ProofMining", "ProofToken", "MiningLots", "ProofMarket", "LotMarket", "Treasury")},
                     "quotes": system.get("quotes", {}),
                     "notice": os.environ.get("PROOFMINT_NOTICE") or system.get("notice", "")}
+        # The site opens trading a week after mining starts, so early rewards spread before prices form.
+        opens = os.environ.get("PROOFMINT_MARKET_OPENS_AT") or system.get("marketOpensAt")
+        self.cfg["marketOpensAt"] = int(opens) if opens is not None else self.cfg["genesis"] + 7 * 86400
         try:  # deployments before the mining fee have no fee getters
             self.cfg["miningFeeBps"], self.cfg["miningFeeRecipient"] = f.feeBps().call(), f.feeRecipient().call()
         except Exception:
@@ -274,7 +277,16 @@ class Api:
             out["orders"] = [{"id": i, "maker": o[0], "side": ["sell", "buy"][o[1]], "quote": o[2], "price": str(o[3]),
                               "remaining": str(o[4]), "expiry": o[7]} for i, o in zip(ids, orders)]
         with self.db() as db:
-            out["trades"] = list(analytics.rows(db, "market", "Trade"))[::-1][:100]
+            # Trades carry only the order id: join the order's side and quote from OrderPlaced.
+            placed = {e["id"]: e for e in analytics.rows(db, "market", "OrderPlaced")}
+            for o in out["orders"]:
+                o["amount"] = str(placed.get(o["id"], {}).get("amount", o["remaining"]))
+            trades = []
+            for t in list(analytics.rows(db, "market", "Trade"))[::-1][:200]:
+                o = placed.get(t["id"], {})
+                # side 0 = maker sells PROOF, so the taker bought
+                trades.append(dict(t, quote=o.get("quote"), takerSide="buy" if o.get("side") == 0 else "sell" if o.get("side") == 1 else None))
+            out["trades"] = trades
             listed = {e["lotId"]: e for e in analytics.rows(db, "lotmarket", "Listed")}
             for n in ("ListingCancelled", "LotSold"):
                 for e in analytics.rows(db, "lotmarket", n):

@@ -78,6 +78,7 @@ def chain():
         time.sleep(0.1)
     dep, alice, bob = Account.from_key(DEPLOYER), Account.from_key(ALICE), Account.from_key(BOB)
     sysrec = deploy_system.deploy_system(w3, dep, "ci-lots", dep.address)
+    sysrec["marketOpensAt"] = 0  # the launch opens trading a week after mining starts; here, right away
     abi = lambda n: json.loads((ROOT / f"miner/proofminer/abi/{n}.json").read_text())
     c = {k: w3.eth.contract(sysrec[k], abi=abi(k)) for k in ("ProofMining", "MiningLots", "ProofToken", "ProofMarket", "LotMarket")}
     usdt = w3.eth.contract(sysrec["quotes"]["USDT"], abi=deploy_system.artifact("MockERC20")["abi"])
@@ -118,6 +119,7 @@ def chain():
            "m": m, "lots": lots, "tok": tok, "market": market, "lotm": lotm, "lot_size": lots.functions.lotSize().call()}
     srv.shutdown()
     anvil.terminate()
+    shutil.rmtree(tmp, ignore_errors=True)  # browser profile and index (can be hundreds of MB per run)
 
 
 class Browser:
@@ -143,7 +145,7 @@ class Browser:
             if v:
                 return v
             await asyncio.sleep(0.1)
-        page = await self.js("location.hash + ' | ' + document.querySelector('main').innerText.slice(0, 600) + ' | toast: ' + document.querySelector('#toast').innerText")
+        page = await self.js("location.hash + ' | ' + document.querySelector('main').innerText.slice(0, 3000) + ' | toast: ' + document.querySelector('#toast').innerText")
         raise AssertionError(f"timed out waiting for: {expr} -- page: {page}")
 
     async def as_account(self, addr):
@@ -167,7 +169,14 @@ class Browser:
 
     async def act(self, selector, fill=None):
         """Optionally fills inputs, clicks `selector`, and waits for the final toast of the action."""
-        await self.wait(f"!!document.querySelector({json.dumps(selector)})")
+        for attempt in range(4):  # an item indexed a moment ago may need a reload to appear
+            try:
+                await self.wait(f"!!document.querySelector({json.dumps(selector)})", timeout=6)
+                break
+            except AssertionError:
+                if attempt == 3:
+                    raise
+                await self.goto((await self.js("location.hash")).lstrip("#/"))
         if fill:
             await self.js(fill)
         await self.js("document.querySelector('#toast').hidden = true; document.querySelector('#toast').innerText = ''")
@@ -224,6 +233,8 @@ def test_web_app_end_to_end(chain):
                 assert v["sw"] <= v["w"], f"/{r} overflows at {w}px"
                 assert "Unavailable" not in v["t"] and "Not found" not in v["t"], f"/{r}: {v['t'][:200]}"
         await b.call("Emulation.clearDeviceMetricsOverride")
+        await b.goto("trade")
+        assert await b.js("document.querySelector('#ticket-go').innerText") == "Connect wallet"
 
         # bob: silent reconnect, claim, issue, withdraw, redeem, send
         await b.goto("portfolio")
@@ -251,52 +262,85 @@ def test_web_app_end_to_end(chain):
                         f"document.querySelector(\"[data-form=send][data-id='{mine[1]}'] [name=to]\").value = '{ALI}'")
         assert "confirmed" in t and lots.ownerOf(mine[1]).call() == ALI, t
 
-        # bob: market buy routed to alice's ask, buy a listed lot, limit ask with expiry, cancel it
+        # Trade page. The order button always says what happens next or what is missing.
+        TICKET = "document.querySelector('[data-form=ticket]')"
+        poke = f"{TICKET}.dispatchEvent(new Event('input', {{bubbles: true}}))"
+        go_text = "document.querySelector('#ticket-go').innerText"
+
+        async def ticket(side=None, mode=None, **fields):
+            """Selects side/mode, fills the ticket and returns the order button's label once it settles."""
+            for k, v in (("mode", mode), ("side", side)):
+                if v:
+                    await b.js(f"document.querySelector('.ticket [data-ticket={k}][data-v={v}]').click()")
+                    await b.wait(f"document.querySelector('.ticket [data-ticket={k}][data-v={v}]').classList.contains('on')")
+            fill = "; ".join(f"f['{k}'].value = '{v}'" for k, v in fields.items())
+            await b.js(f"(f => {{ {fill}; }})({TICKET}); {poke}")
+            await asyncio.sleep(0.4)
+            return await b.js(go_text)
+
+        # bob: instant buy routed to alice's ask, buy a listed lot, a limit sell with expiry, cancel it
         await b.goto("trade")
+        bar = await b.js("document.querySelector('.mkt-bar').innerText")
+        assert "BUY NOW FROM" in bar.upper() and "SELL NOW AT" in bar.upper(), bar
+        label = await ticket(side="buy", mode="market", amount="0.5")
+        assert label == "Buy 0.5 PROOF", label
+        summary = await b.js("document.querySelector('#ticket-sum').innerText")
+        assert "You pay about" in summary and "Average price" in summary and "Fee" in summary, summary
         bal = tok.balanceOf(BOBA).call()
-        t = await b.act("[data-form=ticket] button.block", "document.querySelector('[data-form=ticket] [name=amount]').value = '0.5'")
+        t = await b.act("#ticket-go")
         assert "confirmed" in t and tok.balanceOf(BOBA).call() == bal + 5 * 10**17, t
+        await b.goto("trade")
+        bar = await b.js("document.querySelector('.mkt-bar').innerText")
+        assert "3" in bar.split("\n")[bar.upper().split("\n").index("LAST PRICE") + 1], bar  # last trade at 3 USDT
+        assert "2" in await b.js("document.querySelector('.ticket').innerText")  # balance line shows bob's holdings
         await b.goto("trade/lots")
+        intro = await b.js("document.querySelector('.lot-intro').innerText")
+        assert "What is a mining lot?" in intro and "PER PROOF" in intro.upper(), intro
         t = await b.act("[data-act=buyListing][data-id='2']")
         assert "confirmed" in t and lots.ownerOf(2).call() == BOBA, t
         await b.goto("trade")
-        await b.js("document.querySelector('[data-ticket=mode][data-v=limit]').click()")
-        await b.wait("!!document.querySelector('[data-form=ticket] [name=price]')")
-        await b.js("document.querySelector('[data-ticket=side][data-v=sell]').click()")
-        await b.wait("document.querySelector('[data-ticket=side][data-v=sell]').classList.contains('on')")
         nxt = market.nextOrderId().call()
-        t = await b.act("[data-form=ticket] button.block",
-                        "(f => { f.price.value = '4.5'; f.amount.value = '0.25'; f.hours.value = '24'; })(document.querySelector('[data-form=ticket]'))")
+        label = await ticket(side="sell", mode="limit", price="4.5", amount="0.25", hours="24")
+        assert label == "Place sell order", label
+        assert "You lock now" in await b.js("document.querySelector('#ticket-sum').innerText")
+        t = await b.act("#ticket-go")
         o = market.getOrder(nxt).call()
         assert "confirmed" in t and o[0] == BOBA and o[1] == 0 and o[3] == 45 * 10**17 and o[4] == 25 * 10**16 and o[7] > 0, (t, o)
         await b.goto("trade")
+        assert "0%" in await b.js("[...document.querySelectorAll('.panel')].find(p => p.innerText.includes('Your open orders')).innerText")
         t = await b.act(f"[data-act=cancelOrder][data-id='{nxt}']")
         assert "confirmed" in t and not market.isActive(nxt).call(), t
 
-        # alice: market sell routed into bob's bid, sell lots into bob's lot bid, list + cancel, place a lot bid
+        # alice: guarded states, instant sell into bob's buy order, sell lots to the best bid, list + cancel, bid
         await b.as_account(ALI)
         await b.goto("trade")
         await b.connect_wallet(ALI[:4] + "…" + ALI[-4:])
         await b.goto("trade")
-        await b.js("document.querySelector('[data-ticket=side][data-v=sell]').click()")
-        await b.wait("document.querySelector('[data-ticket=side][data-v=sell]').classList.contains('on')")
-        t = await b.act("[data-form=ticket] button.block", "document.querySelector('[data-form=ticket] [name=amount]').value = '1'")
+        label = await ticket(side="buy", mode="market", amount="1")
+        assert label == "No PROOF for sale yet" and await b.js("document.querySelector('#ticket-go').disabled"), label  # only her own ask is left
+        label = await ticket(side="buy", mode="limit", price="2", amount="10")
+        assert label == "Not enough USDT" and await b.js("document.querySelector('#ticket-go').disabled"), label  # 20 USDT needed, she has 1.5
+        await b.goto("trade")
+        label = await ticket(side="sell", mode="market", amount="1")
+        assert label == "Sell 1 PROOF", label
+        assert "You get about" in await b.js("document.querySelector('#ticket-sum').innerText")
+        t = await b.act("#ticket-go")
         assert "confirmed" in t and market.getOrder(2).call()[4] == 2 * 10**18, t
         a_lots = owned(ALI)
         await b.goto("trade/lots")
+        yours = await b.js("[...document.querySelectorAll('.panel')].find(p => p.innerText.includes('Your lots')).innerText")
+        assert "Sell now" in yours and "List for sale" in yours, yours
         t = await b.act("[data-act=sellToBid][data-id='1']", "document.querySelector('[data-n=\"1\"]').value = '2'")
         assert "confirmed" in t and all(lots.ownerOf(i).call() == BOBA for i in a_lots[:2]), t
         lid = owned(ALI)[0]
         await b.goto("trade/lots")
-        t = await b.act("[data-form=list] button.block",
+        t = await b.act("[data-form=list] button:not([type=button])",
                         f"(f => {{ f.id.value = '{lid}'; f.price.value = '7'; }})(document.querySelector('[data-form=list]'))")
         assert "confirmed" in t and lotm.listings(lid).call()[0] == ALI, t
         await b.goto("trade/lots")
         t = await b.act(f"[data-act=cancelListing][data-id='{lid}']")
         assert "confirmed" in t and lots.ownerOf(lid).call() == ALI, t
         await b.goto("trade/lots")
-        await b.js("document.querySelector('[data-lt=bid]').click()")
-        await b.wait("!!document.querySelector('[data-form=bid]')")
         nb = lotm.nextBidId().call()
         t = await b.act("[data-form=bid] button.block", "(f => { f.price.value = '3'; f.qty.value = '1'; })(document.querySelector('[data-form=bid]'))")
         assert "confirmed" in t and lotm.bids(nb).call()[0] == ALI, t
@@ -312,7 +356,7 @@ def test_web_app_end_to_end(chain):
         await asyncio.sleep(0.5)
         await b.js("document.querySelector('[data-form=profit] button').click()")
         est = await b.wait("document.querySelector('#profit').innerText")
-        assert "You'd mine" in est and "cost per" in est and "price to see profit" in est, est
+        assert "You'd mine" in est and "Gas per" in est and "price to see profit" in est and "power" not in est.lower(), est
         await b.wait("!document.querySelector('[data-form=profit] button').disabled")
         await b.js("document.querySelector('[data-form=profit] [name=proof_usd]').value = '0.01'")
         await b.js("document.querySelector('[data-form=profit] button').click()")

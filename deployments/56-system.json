@@ -64,5 +64,6 @@
     "treasuryDelaySeconds": 172800,
     "minOrderProof": "10000000000000000",
     "treasuryOwner": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6"
-  }
+  },
+  "marketOpensAt": 1797561560
 }

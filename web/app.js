@@ -262,8 +262,11 @@
     return parts.join(", ");
   }
   const CHECK = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12.5 10 17 19 7"/></svg>';
-  const clockHtml = (until) => `<div class="clock" data-clock="${until}">${["hrs", "min", "sec"].map((u, i) =>
-    `${i ? '<span class="sep">:</span>' : ""}<div class="unit"><span class="n" data-u="${i}">00</span><span class="u">${u}</span></div>`).join("")}</div>`;
+  const clockHtml = (until) => {
+    const units = until - chainNow() >= 86400 ? [["d", "days"], ["h", "hrs"], ["m", "min"], ["s", "sec"]] : [["h", "hrs"], ["m", "min"], ["s", "sec"]];
+    return `<div class="clock" data-clock="${until}">${units.map(([k, u], i) =>
+      `${i ? '<span class="sep">:</span>' : ""}<div class="unit"><span class="n" data-u="${k}">00</span><span class="u">${u}</span></div>`).join("")}</div>`;
+  };
   const hitHex = (h) => { try { return BigInt(h).toString(16).padStart(64, "0"); } catch { return ""; } };
 
   function chartHtml(epochs) {
@@ -437,10 +440,26 @@
     st.market = await api("market");
     return st.market;
   }
+  /** Wallet balances for the ticket (read through the wallet, only when it is on the right chain). */
+  async function loadBalances() {
+    st.bal = null;
+    if (!st.account || !st.provider) return;
+    try {
+      if ((await st.provider.getNetwork()).chainId !== BigInt(st.cfg.chainId)) return;
+      const rd = (a) => new E.Contract(a, ABI.erc20, st.provider);
+      const quotes = Object.values(st.cfg.quotes || {});
+      const [proof, ...qs] = await Promise.all([rd(st.cfg.contracts.ProofToken).balanceOf(st.account), ...quotes.map((q) => rd(q).balanceOf(st.account))]);
+      st.bal = { proof, quote: Object.fromEntries(quotes.map((q, i) => [q.toLowerCase(), qs[i]])) };
+    } catch { st.bal = null; }
+  }
+  const balOf = (token) => (!st.bal ? null : token.toLowerCase() === st.cfg.contracts.ProofToken.toLowerCase() ? st.bal.proof : st.bal.quote[token.toLowerCase()] ?? null);
+  const mstat = (k, v, s = "") => `<div class="mstat"><span class="k">${k}</span><span class="v">${v}</span>${s ? `<span class="s">${s}</span>` : ""}</div>`;
+  const sameAddr = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
+
   function route(side, quote, want) {
-    // Market order: walk the best opposite orders for `quote` (never your own) until `want` PROOF is covered.
+    // Instant order: walk the best opposite orders for `quote` (never your own) until `want` PROOF is covered.
     const bps = BigInt(st.cfg.takerFeeBps || 0);
-    const book = st.market.orders.filter((o) => o.quote.toLowerCase() === quote.toLowerCase() && o.side === (side === "buy" ? "sell" : "buy") && !isMe(o.maker))
+    const book = st.market.orders.filter((o) => sameAddr(o.quote, quote) && o.side === (side === "buy" ? "sell" : "buy") && !isMe(o.maker))
       .sort((a, b) => (side === "buy" ? (BigInt(a.price) < BigInt(b.price) ? -1 : 1) : (BigInt(a.price) > BigInt(b.price) ? -1 : 1)));
     const fills = [];
     let left = want, gross = 0n, fee = 0n;
@@ -454,61 +473,160 @@
       fee += (q * bps) / 10000n;
       left -= amt;
     }
-    return { fills, filled: want - left, gross, fee, total: side === "buy" ? gross + fee : gross - fee };
+    const liquidity = book.reduce((x, o) => x + BigInt(o.remaining), 0n);
+    return { fills, filled: want - left, gross, fee, total: side === "buy" ? gross + fee : gross - fee, liquidity };
   }
+
+  function marketStats(quote) {
+    const os = st.market.orders.filter((o) => sameAddr(o.quote, quote));
+    const asks = os.filter((o) => o.side === "sell").map((o) => BigInt(o.price)).sort((a, b) => (a < b ? -1 : 1));
+    const bids = os.filter((o) => o.side === "buy").map((o) => BigInt(o.price)).sort((a, b) => (a > b ? -1 : 1));
+    const trades = st.market.trades.filter((t) => sameAddr(t.quote, quote));
+    const last = trades[0] ? (BigInt(trades[0].quoteAmount) * ONE) / BigInt(trades[0].amount) : null;
+    const dayAgo = Date.now() / 1000 - 86400;
+    const vol = trades.filter((t) => t.ts >= dayAgo).reduce((x, t) => x + BigInt(t.quoteAmount), 0n);
+    return { ask: asks[0] ?? null, bid: bids[0] ?? null, last, lastSide: trades[0]?.takerSide, vol, trades };
+  }
+
+  function marketBar(quote) {
+    const m = marketStats(quote);
+    const d = decOf(quote), q = quoteSym(quote);
+    const px = (v) => (v === null ? '<span class="faint">—</span>' : `${tok(v, 6, d)} <span class="u">${q}</span>`);
+    const quotes = Object.entries(st.cfg.quotes || {});
+    return `<section class="mkt-bar">
+      <div class="pair"><span class="pair-name">${sym()}<i>/</i>${q}</span>
+        ${quotes.length > 1 ? `<div class="seg">${quotes.map(([s, a]) => `<button type="button" data-quote-tab="${esc(a)}" class="${sameAddr(a, quote) ? "on" : ""}">${esc(s)}</button>`).join("")}</div>` : ""}</div>
+      <div class="mkt-stats">
+        ${mstat("Last price", m.last === null ? '<span class="faint">No trades yet</span>' : `<span class="${m.lastSide === "sell" ? "down" : "up"}">${tok(m.last, 6, d)}</span> <span class="u">${q}</span>`)}
+        ${mstat("Buy now from", px(m.ask), "lowest sell offer")}
+        ${mstat("Sell now at", px(m.bid), "highest buy offer")}
+        ${mstat("24h volume", `${tok(m.vol, 2, d)} <span class="u">${q}</span>`)}
+      </div></section>`;
+  }
+
   function bookHtml(quote) {
-    const os = st.market.orders.filter((o) => o.quote.toLowerCase() === quote.toLowerCase());
+    const os = st.market.orders.filter((o) => sameAddr(o.quote, quote));
     const asks = os.filter((o) => o.side === "sell").sort((a, b) => (BigInt(a.price) < BigInt(b.price) ? -1 : 1)).slice(0, 12);
     const bids = os.filter((o) => o.side === "buy").sort((a, b) => (BigInt(a.price) > BigInt(b.price) ? -1 : 1)).slice(0, 12);
     const d = decOf(quote);
+    if (!asks.length && !bids.length) {
+      return `<div class="empty-cta"><b>No orders yet for ${sym()}/${quoteSym(quote)}</b><p>Be the first: set the price you want to buy or sell at, and your order waits here for others.</p>
+        <button type="button" class="btn sm" data-ticket="mode" data-v="limit">Set your price</button></div>`;
+    }
     const cum = (list) => { let c = 0n; return list.map((o) => (c += BigInt(o.remaining))); };
     const ca = cum(asks), cb = cum(bids);
     const max = [...ca, ...cb].reduce((m, x) => (x > m ? x : m), 1n);
     const row = (o, c, cls) => {
       const w = Number((c * 100n) / max);
-      return `<tr class="${cls}" data-price="${esc(E.formatUnits(o.price, d))}" style="background:linear-gradient(to left, var(--${cls}-bg) ${w}%, transparent ${w}%)"><td>${tok(o.price, 6, d)}</td><td class="r">${isMe(o.maker) ? '<span class="tag-mine">you</span> ' : ""}${tok(o.remaining, 4)}</td><td class="r">${tok(c, 2)}</td></tr>`;
+      return `<tr class="${cls}" data-price="${esc(E.formatUnits(o.price, d))}" title="Click to use this price" style="background:linear-gradient(to left, var(--${cls}-bg) ${w}%, transparent ${w}%)"><td>${tok(o.price, 6, d)}</td><td class="r">${isMe(o.maker) ? '<span class="tag-mine">you</span> ' : ""}${tok(o.remaining, 4)}</td><td class="r">${tok(c, 2)}</td></tr>`;
     };
-    const best = (a, b) => (a && b ? `Spread ${tok(BigInt(asks[0].price) - BigInt(bids[0].price), 6, d)}` : "No spread");
-    if (!asks.length && !bids.length) return `<div class="empty">No open orders for this pair</div>`;
-    return `<div class="tw"><table class="book"><thead><tr><th>Price (${quoteSym(quote)})</th><th class="r">Size (${sym()})</th><th class="r">Total</th></tr></thead><tbody>
+    const spread = asks[0] && bids[0] ? `Spread ${tok(BigInt(asks[0].price) - BigInt(bids[0].price), 6, d)} ${quoteSym(quote)}` : asks[0] ? "No buy offers yet" : "No sell offers yet";
+    return `<div class="book-legend"><span><i class="sw ask"></i>Selling ${sym()}</span><span><i class="sw bid"></i>Buying ${sym()}</span><span class="faint">Click a row to use its price</span></div>
+      <div class="tw"><table class="book"><thead><tr><th>Price (${quoteSym(quote)})</th><th class="r">Amount (${sym()})</th><th class="r">Total</th></tr></thead><tbody>
       ${asks.map((o, i) => [o, ca[i]]).reverse().map(([o, c]) => row(o, c, "ask")).join("")}
-      <tr class="spread"><td colspan="3">${best(asks[0], bids[0])}</td></tr>
+      <tr class="spread"><td colspan="3">${spread}</td></tr>
       ${bids.map((o, i) => row(o, cb[i], "bid")).join("")}</tbody></table></div>`;
   }
+
   function ticketHtml() {
     const t = st.ticket;
     const q = quoteSym(t.quote);
     const s = sym();
-    const sideSeg = `<div class="seg full side">${["buy", "sell"].map((v) => `<button type="button" data-ticket="side" data-v="${v}" class="${t.side === v ? "on" : ""}">${v === "buy" ? "Buy" : "Sell"}</button>`).join("")}</div>`;
+    const side = `<div class="seg full side">${["buy", "sell"].map((v) => `<button type="button" data-ticket="side" data-v="${v}" class="${t.side === v ? "on" : ""}">${v === "buy" ? "Buy" : "Sell"} ${s}</button>`).join("")}</div>`;
+    const mode = `<div class="mode-tabs">${[["market", "Instant"], ["limit", "Set your price"]].map(([v, l]) => `<button type="button" data-ticket="mode" data-v="${v}" class="${t.mode === v ? "on" : ""}">${l}</button>`).join("")}</div>
+      <p class="mode-hint">${t.mode === "market" ? "Fills right away at the best prices in the book." : "Your order waits in the book until someone takes it. Cancel any time."}</p>`;
+    const balToken = t.side === "sell" ? st.cfg.contracts.ProofToken : t.quote;
+    const b = balOf(balToken);
+    const balLine = b === null ? "" : `<span class="bal">Balance <b>${tok(b, 4, balToken === t.quote ? decOf(t.quote) : 18)} ${t.side === "sell" ? s : q}</b>${t.side === "sell" && b > 0n ? ` <button type="button" class="linkish" data-max="${esc(E.formatUnits(b))}">Max</button>` : ""}</span>`;
+    const amount = field(`Amount (${s})`, inp("amount", 'inputmode="decimal" placeholder="0.0" autocomplete="off"', s), balLine);
     const body = t.mode === "market"
-      ? `${field("Amount", inp("amount", 'inputmode="decimal" placeholder="0.0" autocomplete="off"', s))}`
-      : `${field(`Price per ${s}`, inp("price", 'inputmode="decimal" placeholder="0.0" autocomplete="off"', q))}
-         ${field("Amount", inp("amount", 'inputmode="decimal" placeholder="0.0" autocomplete="off"', s))}
+      ? amount
+      : `${field(`Price per ${s}`, inp("price", 'inputmode="decimal" placeholder="0.0" autocomplete="off"', q), '<span class="faint">or click the book</span>')}
+         ${amount}
          ${field("Expires", sel("hours", expiryOpts))}`;
-    return `<form data-form="ticket" class="panel-b">${sideSeg}<div style="height:14px"></div>${body}
+    return `<form data-form="ticket" class="panel-b ticket">${side}${mode}${body}
       <div class="summary" id="ticket-sum"></div>
-      <button class="btn block ${t.side}">${t.mode === "market" ? (t.side === "buy" ? `Buy ${s}` : `Sell ${s}`) : (t.side === "buy" ? "Place bid" : "Place ask")}</button></form>`;
+      <p class="ticket-note" id="ticket-note" hidden></p>
+      <button class="btn block ${t.side}" id="ticket-go">…</button></form>`;
   }
+
+  /** Redraws only the order form (side/mode switches): no refetch, and the typed amount and price survive. */
+  function redrawTicket() {
+    const f = $("[data-form=ticket]");
+    if (!f) return render();
+    const keep = { amount: f.amount?.value || "", price: f.price?.value || "" };
+    f.outerHTML = ticketHtml();
+    const g = $("[data-form=ticket]");
+    if (keep.amount) g.amount.value = keep.amount;
+    if (keep.price && g.price) g.price.value = keep.price;
+    updateTicket();
+  }
+  let allowanceKey = "";
   function updateTicket() {
     const f = $("[data-form=ticket]");
     const out = $("#ticket-sum");
-    if (!f || !out) return;
+    const go = $("#ticket-go");
+    const note = $("#ticket-note");
+    if (!f || !out || !go) return;
     const t = st.ticket;
-    const d = decOf(t.quote);
-    const q = quoteSym(t.quote);
+    const d = decOf(t.quote), q = quoteSym(t.quote), s = sym();
     const amount = parse(f.amount.value);
+    const setGo = (label, { disabled = false, connect = false } = {}) => {
+      go.textContent = label;
+      go.disabled = disabled;
+      go.type = connect ? "button" : "submit";
+      if (connect) go.dataset.act = "connect"; else delete go.dataset.act;
+    };
+    note.hidden = true;
+    let need = null; // [token, spender amount] the trade must be allowed to spend
     if (t.mode === "market") {
-      if (amount <= 0n) { out.innerHTML = `<div><span>Fee</span><b>${(Number(st.cfg.takerFeeBps) / 100).toFixed(2)}%</b></div>`; return; }
-      const r = route(t.side, t.quote, amount);
-      const avg = r.filled ? (r.gross * ONE) / r.filled : 0n;
-      out.innerHTML = `${r.filled < amount ? `<div class="down"><span>Available</span><b class="down">${tok(r.filled)} ${sym()}</b></div>` : ""}
-        <div><span>Avg price</span><b>${tok(avg, 6, d)} ${q}</b></div>
-        <div><span>Fee</span><b>${tok(r.fee, 6, d)} ${q}</b></div>
-        <div><span>${t.side === "buy" ? "You pay" : "You receive"}</span><b>${tok(r.total, 6, d)} ${q}</b></div>`;
+      if (amount <= 0n) {
+        const r = route(t.side, t.quote, 1n);
+        out.innerHTML = `<div><span>${t.side === "buy" ? "For sale now" : "Wanted now"}</span><b>${tok(r.liquidity, 4)} ${s}</b></div><div><span>Fee</span><b>${(Number(st.cfg.takerFeeBps) / 100).toFixed(2)}%</b></div>`;
+      } else {
+        const r = route(t.side, t.quote, amount);
+        const avg = r.filled ? (r.gross * ONE) / r.filled : 0n;
+        out.innerHTML = `<div class="sum-hero"><span>${t.side === "buy" ? "You pay about" : "You get about"}</span><b>${tok(r.total, 6, d)} ${q}</b></div>
+          <div><span>${t.side === "buy" ? "You get" : "You sell"}</span><b>${tok(r.filled, 6)} ${s}</b></div>
+          <div><span>Average price</span><b>${r.filled ? tok(avg, 6, d) : "—"} ${q}</b></div>
+          <div><span>Fee (${(Number(st.cfg.takerFeeBps) / 100).toFixed(2)}%)</span><b>${tok(r.fee, 6, d)} ${q}</b></div>
+          ${r.filled < amount ? `<div class="warn"><span>Only ${tok(r.filled, 4)} ${s} is ${t.side === "buy" ? "for sale" : "wanted"} right now.</span></div>` : ""}`;
+        need = t.side === "buy" ? [t.quote, r.total] : [st.cfg.contracts.ProofToken, r.filled];
+      }
     } else {
       const price = parse(f.price.value, d);
       const total = price > 0n && amount > 0n ? ceilDiv(amount * price, ONE) : 0n;
-      out.innerHTML = `<div><span>${t.side === "buy" ? "Escrowed" : "You receive"}</span><b>${tok(total, 6, d)} ${q}</b></div><div><span>Maker fee</span><b>0%</b></div>`;
+      out.innerHTML = total
+        ? `<div class="sum-hero"><span>${t.side === "buy" ? "You lock now" : "You get when filled"}</span><b>${tok(total, 6, d)} ${q}</b></div>
+           <div><span>${t.side === "buy" ? "You get when filled" : "You lock now"}</span><b>${tok(amount, 6)} ${s}</b></div>
+           <div><span>Fee</span><b>None for waiting orders</b></div>`
+        : `<div><span>Fee</span><b>None for waiting orders</b></div>`;
+      if (total) need = t.side === "buy" ? [t.quote, total] : [st.cfg.contracts.ProofToken, amount];
+    }
+    // button state: always say what happens next, or what is missing
+    if (!st.account) return setGo("Connect wallet", { connect: true });
+    if (amount <= 0n) return setGo("Enter an amount", { disabled: true });
+    if (t.mode === "limit" && parse(f.price.value, d) <= 0n) return setGo("Enter a price", { disabled: true });
+    if (t.mode === "market") {
+      const r = route(t.side, t.quote, amount);
+      if (!r.fills.length) return setGo(t.side === "buy" ? `No ${s} for sale yet` : `No buyers yet`, { disabled: true });
+    }
+    if (need) {
+      const have = balOf(need[0]);
+      if (have !== null && have < need[1]) return setGo(`Not enough ${sameAddr(need[0], t.quote) ? q : s}`, { disabled: true });
+    }
+    setGo(t.mode === "market" ? `${t.side === "buy" ? "Buy" : "Sell"} ${tok(t.side === "buy" ? route(t.side, t.quote, amount).filled : route(t.side, t.quote, amount).filled, 4)} ${s}` : t.side === "buy" ? "Place buy order" : "Place sell order");
+    // approval heads-up (async; only when the wallet will ask for an approval first)
+    if (need && st.signer !== undefined && st.provider) {
+      const key = `${need[0]}:${need[1]}:${st.account}`;
+      allowanceKey = key;
+      new E.Contract(need[0], ABI.erc20, st.provider).allowance(st.account, st.cfg.contracts.ProofMarket).then((a) => {
+        if (allowanceKey !== key || !$("#ticket-note")) return;
+        if (a < need[1]) {
+          note.textContent = `Your wallet will ask twice: first to approve ${sameAddr(need[0], t.quote) ? q : s}, then to confirm the trade.`;
+          note.hidden = false;
+        }
+      }).catch(() => {});
     }
   }
 
@@ -516,68 +634,117 @@
     if (!st.cfg.contracts.ProofMarket && !st.cfg.contracts.LotMarket) {
       return `${head("Trade", "", "", "Marketplace")}<div class="panel center"><h1 style="font-size:18px">Marketplace not deployed</h1><p>The order book and lot market open with the launch contracts.</p><a class="btn" href="#/">Overview</a></div>`;
     }
-    await loadMarket();
+    if (st.cfg.marketOpensAt && chainNow() < st.cfg.marketOpensAt) return marketCountdown();
+    await Promise.all([loadMarket(), loadBalances()]);
     const quotes = Object.values(st.cfg.quotes || {});
-    if (!st.ticket.quote || !quotes.includes(st.ticket.quote)) st.ticket.quote = quotes[0];
-    const tabs = `<div class="tabs"><a href="#/trade" class="${tab === "proof" ? "on" : ""}">${sym()}</a><a href="#/trade/lots" class="${tab === "lots" ? "on" : ""}">Mining lots</a></div>`;
-    const right = `<div class="inline">${quotes.length > 1 ? `<div class="input compact"><select data-ticket="quote">${quoteOpts(st.ticket.quote)}</select></div>` : ""}</div>`;
-    if (tab === "lots") return head("Trade", "Peer-to-peer. Every order settles on-chain.", right, "Marketplace") + tabs + (await lotsMarket());
+    if (!st.ticket.quote || !quotes.some((x) => sameAddr(x, st.ticket.quote))) st.ticket.quote = quotes[0];
+    const tabs = `<div class="tabs"><a href="#/trade" class="${tab === "proof" ? "on" : ""}">${sym()} market</a><a href="#/trade/lots" class="${tab === "lots" ? "on" : ""}">Mining lots</a></div>`;
+    const header = head("Trade", "Peer-to-peer and non-custodial: every order settles on-chain, nobody holds your funds.", "", "Marketplace");
+    if (tab === "lots") return header + tabs + (await lotsMarket());
+    const q = st.ticket.quote;
     const mine = st.market.orders.filter((o) => isMe(o.maker));
-    const trades = st.market.trades.slice(0, 30);
-    const modeSeg = `<div class="seg">${["market", "limit"].map((v) => `<button type="button" data-ticket="mode" data-v="${v}" class="${st.ticket.mode === v ? "on" : ""}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("")}</div>`;
-    return `${head("Trade", "Peer-to-peer. Every order settles on-chain.", right, "Marketplace")}${tabs}
-      <div class="cols wide-left">
+    const trades = marketStats(q).trades.slice(0, 25);
+    const d = decOf(q);
+    return `${header}${tabs}${marketBar(q)}
+      <div class="cols wide-left trade-grid">
         <div class="stack">
-          ${panel(`${sym()} / ${quoteSym(st.ticket.quote)}`, bookHtml(st.ticket.quote), `<span class="more">Fee ${(Number(st.cfg.takerFeeBps) / 100).toFixed(2)}% taker</span>`)}
-          ${st.account ? panel("Your orders", table(["Side", ">Price", ">Left", "Expires", ""], mine.map((o) =>
-            [`<span class="${o.side === "buy" ? "up" : "down"}">${o.side === "buy" ? "Bid" : "Ask"}</span>`, `${tok(o.price, 6, decOf(o.quote))} ${quoteSym(o.quote)}`, tok(o.remaining),
-             o.expiry ? `<span class="faint">in ${until(o.expiry)}</span>` : '<span class="faint">Never</span>', `<button class="btn xs ghost" data-act="cancelOrder" data-id="${o.id}">Cancel</button>`]), "No open orders")) : ""}
+          ${panel("Order book", bookHtml(q), `<span class="more">${(Number(st.cfg.takerFeeBps) / 100).toFixed(2)}% fee on instant trades</span>`)}
+          ${st.account ? panel("Your open orders", table(["Side", ">Price", ">Filled", ">Left", "Expires", ""], mine.map((o) => {
+            const amt = BigInt(o.amount || o.remaining), left = BigInt(o.remaining);
+            const pct = amt ? Number(((amt - left) * 100n) / amt) : 0;
+            return [`<span class="${o.side === "buy" ? "up" : "down"}">${o.side === "buy" ? "Buy" : "Sell"}</span>`, `${tok(o.price, 6, decOf(o.quote))} ${quoteSym(o.quote)}`, `${pct}%`, tok(o.remaining),
+              o.expiry ? `<span class="faint">in ${until(o.expiry)}</span>` : '<span class="faint">Never</span>', `<div class="r"><button class="btn xs ghost" data-act="cancelOrder" data-id="${o.id}">Cancel</button></div>`];
+          }), "No open orders. Orders you place with Set your price appear here.")) : ""}
         </div>
-        <div class="stack">
-          ${panel("Order", ticketHtml(), modeSeg)}
-          ${panel("Trades", table([">Price", ">Size", ">Age"], trades.map((t) =>
-            [tok((BigInt(t.quoteAmount) * ONE) / BigInt(t.amount), 6), tok(t.amount, 4), when(t.ts)]), "No trades yet"))}
+        <div class="stack trade-side">
+          ${panel(null, ticketHtml())}
+          ${panel("Recent trades", table([">Price", ">Amount", ">Time"], trades.map((t) =>
+            [`<span class="${t.takerSide === "sell" ? "down" : "up"}">${tok((BigInt(t.quoteAmount) * ONE) / BigInt(t.amount), 6, d)}</span>`, tok(t.amount, 4), when(t.ts)]), "No trades yet"))}
         </div>
       </div>`;
+  }
+
+  function marketCountdown() {
+    const c = st.cfg;
+    const at = (t) => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC";
+    const days = Math.round((c.marketOpensAt - c.genesis) / 86400);
+    return `${head("Trade", "", "", "Marketplace")}
+      <section class="panel market-soon">
+        <div class="ms-main">
+          <span class="label">Marketplace opens in</span>
+          ${clockHtml(c.marketOpensAt)}
+          <p class="ms-when">${at(c.marketOpensAt)}</p>
+        </div>
+        <div class="ms-why">
+          <h2>Why wait?</h2>
+          <p>Trading opens ${days} days after mining starts, so the first rewards spread across many miners before any price forms.</p>
+          <ul>
+            <li><b>Mining opens</b><span>${at(c.genesis)}</span></li>
+            <li><b>Marketplace opens</b><span>${at(c.marketOpensAt)}</span></li>
+          </ul>
+          <div class="inline"><a class="btn primary" href="#/mine">Start mining <span class="arrow">→</span></a><a class="btn ghost" href="#/portfolio">Portfolio</a></div>
+        </div>
+      </section>`;
   }
 
   async function lotsMarket() {
     const mk = st.market;
     const s = sym();
+    const L = BigInt(st.cfg.lotSize);
     const owned = st.account && st.cfg.contracts.MiningLots ? (await api(`lots?owner=${st.account}`)).lots : [];
     st.owned = owned;
+    const perProof = (price, quote) => `${tok((BigInt(price) * ONE) / L, 4, decOf(quote))} ${quoteSym(quote)}`;
     const listings = mk.listings.slice().sort((a, b) => (BigInt(a.price) < BigInt(b.price) ? -1 : 1));
     const bids = mk.bids.slice().sort((a, b) => (BigInt(a.price) > BigInt(b.price) ? -1 : 1));
-    const t = st.lotTicket;
-    const seg = `<div class="seg">${[["list", "List"], ["bid", "Bid"]].map(([v, l]) => `<button type="button" data-lt="${v}" class="${t === v ? "on" : ""}">${l}</button>`).join("")}</div>`;
-    const ticket = t === "list"
-      ? `<form data-form="list" class="panel-b">
-          ${field("Lot", owned.length ? sel("id", owned.map((i) => `<option value="${i}">#${i}</option>`).join("")) : `<div class="input"><input name="id" placeholder="${st.account ? "You hold no lots" : "Connect a wallet"}" disabled></div>`)}
-          <div class="grid2">${field("Price", inp("price", 'inputmode="decimal" placeholder="0.0"'))}${field("Quote", sel("quote", quoteOpts(st.ticket.quote)))}</div>
-          ${field("Expires", sel("hours", expiryOpts))}
-          <div class="summary"><div><span>Lot value</span><b>${tok(st.cfg.lotSize)} ${s}</b></div></div>
-          <button class="btn block primary"${owned.length ? "" : " disabled"}>List lot</button></form>`
-      : `<form data-form="bid" class="panel-b">
-          <div class="grid2">${field("Price per lot", inp("price", 'inputmode="decimal" placeholder="0.0"'))}${field("Quote", sel("quote", quoteOpts(st.ticket.quote)))}</div>
-          <div class="grid2">${field("Quantity", inp("qty", 'type="number" min="1" step="1" value="1"'))}${field("Expires", sel("hours", expiryOpts))}</div>
-          <div class="summary"><div><span>Each lot redeems for</span><b>${tok(st.cfg.lotSize)} ${s}</b></div></div>
-          <button class="btn block primary">Place bid</button></form>`;
-    return `<div class="cols wide-left">
+    const bestBid = bids.find((b) => !isMe(b.bidder));
+    const fee = BigInt(st.cfg.lotTakerFeeBps || 0);
+    const cheapest = listings.find((l) => !isMe(l.seller));
+    const wanted = bids.reduce((x, b) => x + Number(b.remaining), 0);
+    let h = `<section class="lot-intro">
+      <div class="lot-explain"><b>What is a mining lot?</b><p>An NFT worth exactly ${tok(L)} ${s}, fully backed and redeemable any time from Portfolio. Miners receive lots from their rewards, and anyone can trade them here.</p></div>
+      <div class="mkt-stats">
+        ${mstat("Cheapest lot", cheapest ? `${tok(cheapest.price, 4, decOf(cheapest.quote))} <span class="u">${quoteSym(cheapest.quote)}</span>` : '<span class="faint">—</span>', cheapest ? `${perProof(cheapest.price, cheapest.quote)} per ${s}` : "no listings")}
+        ${mstat("Best bid", bestBid ? `${tok(bestBid.price, 4, decOf(bestBid.quote))} <span class="u">${quoteSym(bestBid.quote)}</span>` : '<span class="faint">—</span>', bestBid ? `${perProof(bestBid.price, bestBid.quote)} per ${s}` : "no bids")}
+        ${mstat("Lots for sale", listings.length)}
+        ${mstat("Lots wanted", wanted)}
+      </div></section>`;
+    const yours = !st.account ? "" : panel("Your lots", owned.length
+      ? `<div class="panel-b">
+          <div class="yl-count"><b>${owned.length}</b> lot${owned.length === 1 ? "" : "s"} · ${tok(L * BigInt(owned.length))} ${s}</div>
+          ${bestBid ? `<div class="yl-row"><div><b>Sell now</b><span class="muted">Best bid ${tok(bestBid.price, 4, decOf(bestBid.quote))} ${quoteSym(bestBid.quote)} per lot · you get ${tok(BigInt(bestBid.price) - (BigInt(bestBid.price) * fee) / 10000n, 4, decOf(bestBid.quote))} after the fee</span></div>
+              <div class="inline"><div class="input compact" style="width:64px"><input data-n="${esc(bestBid.bidId)}" type="number" min="1" max="${Math.min(owned.length, Number(bestBid.remaining))}" value="1" aria-label="Lots to sell"></div>
+              <button class="btn sm sell" data-act="sellToBid" data-id="${esc(bestBid.bidId)}" data-price="${esc(bestBid.price)}">Sell</button></div></div>`
+            : '<p class="muted yl-none">No bids right now. List a lot below, or redeem it for PROOF in Portfolio.</p>'}
+          <form data-form="list" class="yl-list">
+            <b>List for sale</b>
+            <div class="grid3">${field("Lot", sel("id", owned.map((i) => `<option value="${i}">#${i}</option>`).join("")))}${field("Price per lot", inp("price", 'inputmode="decimal" placeholder="0.0"'))}${field("Currency", sel("quote", quoteOpts(st.ticket.quote)))}</div>
+            <div class="inline" style="justify-content:space-between">${field("Expires", sel("hours", expiryOpts))}<button class="btn primary">List lot</button></div>
+          </form></div>`
+      : `<div class="empty">You don't hold lots yet. Issue them from your rewards in <a href="#/portfolio">Portfolio</a>, or buy one here.</div>`);
+    h += `<div class="cols wide-left trade-grid">
       <div class="stack">
-        ${panel("Listings", table(["Lot", ">Price", "Seller", ""], listings.map((l) =>
-          [`<a href="#/lot/${esc(l.lotId)}">#${esc(l.lotId)}</a>`, `${tok(l.price, 4, decOf(l.quote))} <span class="faint">${quoteSym(l.quote)}</span>`, addr(l.seller),
+        ${panel("For sale", table(["Lot", ">Price", `>Per ${s}`, "Seller", ""], listings.map((l) =>
+          [`<a href="#/lot/${esc(l.lotId)}">#${esc(l.lotId)}</a>`, `${tok(l.price, 4, decOf(l.quote))} <span class="faint">${quoteSym(l.quote)}</span>`, `<span class="muted">${perProof(l.price, l.quote)}</span>`, addr(l.seller),
            `<div class="r">${isMe(l.seller) ? `<button class="btn xs ghost" data-act="cancelListing" data-id="${esc(l.lotId)}">Cancel</button>`
-             : `<button class="btn xs buy" data-act="buyListing" data-id="${esc(l.lotId)}" data-quote="${esc(l.quote)}" data-price="${esc(l.price)}">Buy</button>`}</div>`]), "No lots listed"),
-          `<span class="more">1 lot = ${tok(st.cfg.lotSize)} ${s}</span>`)}
-        ${panel("Bids", table([">Price / lot", ">Wanted", "Bidder", ""], bids.map((b) =>
-          [`${tok(b.price, 4, decOf(b.quote))} <span class="faint">${quoteSym(b.quote)}</span>`, esc(b.remaining), addr(b.bidder),
-           `<div class="r inline" style="justify-content:flex-end">${isMe(b.bidder) ? `<button class="btn xs ghost" data-act="cancelBid" data-id="${esc(b.bidId)}">Cancel</button>`
-             : `<div class="input" style="height:26px;width:56px"><input data-n="${esc(b.bidId)}" type="number" min="1" max="${esc(b.remaining)}" value="1"></div><button class="btn xs sell" data-act="sellToBid" data-id="${esc(b.bidId)}" data-price="${esc(b.price)}"${owned.length ? "" : " disabled"}>Sell</button>`}</div>`]), "No bids"))}
+             : `<button class="btn xs buy" data-act="buyListing" data-id="${esc(l.lotId)}" data-quote="${esc(l.quote)}" data-price="${esc(l.price)}">Buy</button>`}</div>`]), "No lots for sale right now."),
+          `<span class="more">1 lot = ${tok(L)} ${s}</span>`)}
+        ${panel("Buy requests", table([">Price / lot", `>Per ${s}`, ">Wanted", "Buyer", ""], bids.map((b) =>
+          [`${tok(b.price, 4, decOf(b.quote))} <span class="faint">${quoteSym(b.quote)}</span>`, `<span class="muted">${perProof(b.price, b.quote)}</span>`, esc(b.remaining), addr(b.bidder),
+           `<div class="r">${isMe(b.bidder) ? `<button class="btn xs ghost" data-act="cancelBid" data-id="${esc(b.bidId)}">Cancel</button>` : ""}</div>`]), "Nobody is bidding for lots yet."))}
       </div>
-      <div class="stack">${panel(t === "list" ? "List a lot" : "Bid for lots", ticket, seg)}
-        ${panel("Recent sales", table(["Lot", ">Price", ">Age"], (mk.lotSales || []).slice(0, 15).map((x) =>
-          [`<a href="#/lot/${esc(x.lotId)}">#${esc(x.lotId)}</a>`, `${tok(x.price, 4, decOf(x.quote))} <span class="faint">${quoteSym(x.quote)}</span>`, when(x.ts)]), "No sales yet"))}</div>
+      <div class="stack trade-side">
+        ${yours}
+        ${panel("Bid for lots", `<form data-form="bid" class="panel-b">
+          <p class="mode-hint" style="margin-top:0">Offer a price per lot. Anyone holding lots can sell to you instantly.</p>
+          <div class="grid2">${field("Price per lot", inp("price", 'inputmode="decimal" placeholder="0.0"'))}${field("Currency", sel("quote", quoteOpts(st.ticket.quote)))}</div>
+          <div class="grid2">${field("How many", inp("qty", 'type="number" min="1" step="1" value="1"'))}${field("Expires", sel("hours", expiryOpts))}</div>
+          <div class="summary"><div><span>Each lot is worth</span><b>${tok(L)} ${s}</b></div><div><span>Locked until filled or cancelled</span><b>price × quantity</b></div></div>
+          <button class="btn block primary">Place bid</button></form>`)}
+        ${panel("Recent sales", table(["Lot", ">Price", ">Time"], (mk.lotSales || []).slice(0, 12).map((x) =>
+          [`<a href="#/lot/${esc(x.lotId)}">#${esc(x.lotId)}</a>`, `${tok(x.price, 4, decOf(x.quote))} <span class="faint">${quoteSym(x.quote)}</span>`, when(x.ts)]), "No sales yet"))}
+      </div>
     </div>`;
+    return h;
   }
 
   // ------------------------------------------------------------------------------------------- portfolio
@@ -661,8 +828,8 @@ python -m proofminer --backend auto mine \\
             <dt>GPU memory</dt><dd>${(c.tableSize * 31 / 2 ** 30).toFixed(1)} GiB table</dd>
             ${c.contracts.MiningLots ? `<dt>Lot size</dt><dd>${tok(c.lotSize)} ${sym()}</dd>` : ""}</dl></div>`)}
           ${panel("Estimate", `<form data-form="profit" class="panel-b">
-            <div class="grid2">${field("Hashrate", inp("hashrate_mhs", 'inputmode="decimal" value="45"', "MH/s"))}${field("Power", inp("power_w", 'inputmode="decimal" value="110"', "W"))}</div>
-            <div class="grid2">${field("Electricity", inp("kwh_usd", 'inputmode="decimal" value="0.10"', "$/kWh"))}${field(`${sym()} price`, inp("proof_usd", 'inputmode="decimal" value="0"', "$"))}</div>
+            <div class="grid2">${field("Hashrate", inp("hashrate_mhs", 'inputmode="decimal" value="45"', "MH/s"))}${field(`${sym()} price`, inp("proof_usd", 'inputmode="decimal" value="0"', "$"))}</div>
+            <input type="hidden" name="power_w" value="0"><input type="hidden" name="kwh_usd" value="0">
             <div class="grid2">${field("BNB price", inp("bnb_usd", 'inputmode="decimal" value="600"', "$"))}${field("Proofs per epoch", inp("submissions_per_epoch", 'inputmode="decimal" value="2"', "tx"), '<span class="faint">fewer = less gas</span>')}</div>
             <div class="summary" id="profit"></div><button class="btn block">Estimate</button></form>`)}
           ${panel("Assistant", `<form data-form="assist" class="panel-b"><div class="inline"><div class="input" style="flex:1"><input name="question" placeholder="Ask about your setup or an error" autocomplete="off"></div><button class="btn">Ask</button></div><div id="assist"></div></form>`)}
@@ -775,13 +942,13 @@ python -m proofminer --backend auto mine \\
       const usd = (v) => `${v < 0 ? "−" : ""}$${Math.abs(Number(v)).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
       const perProof = (v) => (!v ? "—" : v < 1e-6 ? "< $0.000001" : `$${Number(Number(v).toPrecision(2)).toLocaleString("en-US", { maximumSignificantDigits: 2 })}`);
       const price = Number(f.proof_usd.value) || 0;
-      const cost = p.electricity_usd_per_day + p.gas_usd_per_day;
+      const cost = p.gas_usd_per_day; // on-chain costs only; electricity is the miner's own business
       $("#profit").innerHTML = `<div class="est-hero"><span>You'd mine</span>
           <b>${Number(p.proof_per_day).toLocaleString("en-US", { maximumFractionDigits: p.proof_per_day < 10 ? 4 : 0 })} ${sym()}</b>
           <span>per day${p.mining_fee_bps ? `, after the ${p.mining_fee_bps / 100}% fee` : ""}</span></div>
-        <div><span>Your cost per ${sym()}</span><b>${perProof(p.break_even_proof_usd)}</b></div>
-        <div><span>Running cost / day</span><b>${usd(cost)}</b></div>
-        <div class="est-sub"><span>power ${usd(p.electricity_usd_per_day)} · gas ${usd(p.gas_usd_per_day)}</span></div>
+        <div><span>Gas per ${sym()} mined</span><b>${perProof(p.break_even_proof_usd)}</b></div>
+        <div><span>Gas for proofs / day</span><b>${usd(cost)}</b></div>
+        <div class="est-sub"><span>claiming rewards: about $0.01 per claim, any time</span></div>
         ${price > 0
           ? `<div><span>Value / day</span><b>${usd(p.revenue_usd_per_day)}</b></div>
              <div><span>Profit / day</span><b class="${p.profit_usd_per_day >= 0 ? "up" : "down"}">${usd(p.profit_usd_per_day)}</b></div>`
@@ -832,8 +999,10 @@ python -m proofminer --backend auto mine \\
     const now = chainNow();
     $$("[data-clock]").forEach((el) => {
       const left = Math.max(0, Math.floor(Number(el.dataset.clock) - now));
-      const parts = [Math.floor(left / 3600), Math.floor((left % 3600) / 60), left % 60];
-      el.querySelectorAll("[data-u]").forEach((n) => { n.textContent = String(parts[Number(n.dataset.u)]).padStart(2, "0"); });
+      const hasDays = !!el.querySelector('[data-u="d"]');
+      const parts = { d: Math.floor(left / 86400), h: Math.floor((hasDays ? left % 86400 : left) / 3600), m: Math.floor((left % 3600) / 60), s: left % 60 };
+      el.querySelectorAll("[data-u]").forEach((n) => { n.textContent = String(parts[n.dataset.u]).padStart(2, "0"); });
+      if (left <= 0 && location.hash.replace(/^#\/?/, "").startsWith("trade") && !tick.pendingMarket) { tick.pendingMarket = true; setTimeout(() => { tick.pendingMarket = false; render(); }, 2000); }
       if (left <= 0 && location.hash.replace(/^#\/?/, "") === "" && !tick.pending) { tick.pending = true; setTimeout(() => { tick.pending = false; render(); }, 4000); }
     });
     $$("[data-until]").forEach((el) => {
@@ -882,10 +1051,12 @@ python -m proofminer --backend auto mine \\
       navigator.clipboard?.writeText(c.dataset.copy).then(() => toast("Copied", "ok", 1500), () => {});
       return;
     }
+    const qt = ev.target.closest("[data-quote-tab]");
+    if (qt) { st.ticket.quote = qt.dataset.quoteTab; render(); return; }
     const tk = ev.target.closest("[data-ticket]");
     if (tk && tk.tagName === "BUTTON") {
       st.ticket[tk.dataset.ticket] = tk.dataset.v;
-      render();
+      redrawTicket();
       return;
     }
     const lt = ev.target.closest("[data-lt]");
@@ -894,8 +1065,9 @@ python -m proofminer --backend auto mine \\
     if (mx) { mx.closest("form").amount.value = mx.dataset.max; return; }
     const row = ev.target.closest(".book tbody tr[data-price]");
     if (row) {
-      if (st.ticket.mode !== "limit") { st.ticket.mode = "limit"; st.ticket.side = row.classList.contains("ask") ? "buy" : "sell"; render().then(() => { const f = $("[data-form=ticket]"); if (f) { f.price.value = row.dataset.price; updateTicket(); } }); }
-      else { const f = $("[data-form=ticket]"); if (f) { f.price.value = row.dataset.price; updateTicket(); } }
+      if (st.ticket.mode !== "limit") { st.ticket.mode = "limit"; st.ticket.side = row.classList.contains("ask") ? "buy" : "sell"; redrawTicket(); }
+      const f = $("[data-form=ticket]");
+      if (f) { f.price.value = row.dataset.price; updateTicket(); }
       return;
     }
     const el = ev.target.closest("[data-act]");

@@ -176,6 +176,11 @@ def test_assistant_rule_fallback_and_secret_stripping(env, monkeypatch):
     assert sanitize({"nested": {"seed_phrase": "y", "ok": 1}}) == {"nested": {"ok": 1}}
 
 
+def test_marketplace_opens_a_week_after_mining_starts(env):
+    cfg = get(env, "/api/config")
+    assert cfg["marketOpensAt"] == cfg["genesis"] + 7 * 86400
+
+
 def test_config_exposes_fees_and_quote_decimals(env):
     cfg = get(env, "/api/config")
     assert cfg["takerFeeBps"] == 50 and cfg["lotTakerFeeBps"] == 50
