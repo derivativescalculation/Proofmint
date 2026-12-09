@@ -851,7 +851,7 @@
   }
 
   // ------------------------------------------------------------------------------------------- mine
-  const TUTORIAL = null; // { src: "media/tutorial.mp4", poster: "media/tutorial-poster.jpg", caption: "…" } once published
+  const TUTORIAL = { src: "media/tutorial.mp4", poster: "media/tutorial-poster.jpg", caption: "Download, payout address, gas wallet, mining and automatic claims · 1 min" };
   const REL = {
     version: "1.0.1", size: "32.8 MB",
     zip: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.1/ProofMint-Miner-1.0.1-windows-x64.zip",

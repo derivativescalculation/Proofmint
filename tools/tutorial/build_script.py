@@ -44,9 +44,10 @@ def pick_lines(log: str) -> list[dict]:
             continue
         keep.append(line)
     want = [
-        r"^ProofMint Miner", r"^Site:", r"rewards go|payout", r"^Payout address \(", r"^Payout address\s*:", r"^Gas wallet\s*:",
-        r"Send about", r"^\s+0x[0-9a-fA-F]{40}$", r"per proof", r"^Gas balance", r"ProofMint miner \|", r"engine:", r"table built",
-        r"MH/s total", r" accepted  epoch", r" accepted  epoch", r"epoch \d+ has started", r" accepted  epoch", r"claimed ",
+        r"^ProofMint Miner", r"^Site:", r"rewards go", r"^Use a wallet you control", r"^Payout address \(", r"^Payout address\s*:",
+        r"^Gas wallet\s*:", r"Send about", r"^\s+0x[0-9a-fA-F]{40}$", r"per proof", r"^Gas balance", r"N=67,108,864", r"engine:",
+        r"table built", r"[1-9][0-9]*\.[0-9]+ MH/s total", r" accepted  epoch", r" accepted  epoch", r"epoch \d+ has started",
+        r" accepted  epoch", r"^\S+\s+claimed\s+\d+ epoch",
     ]
     used = set()
     for pat in want:
@@ -70,7 +71,25 @@ def main() -> None:
     a = ap.parse_args()
     rects = json.loads((a.shots / "rects.json").read_text())
     mine, dash = rects["mine"], rects.get("dashboard")
-    lines = pick_lines(a.log.read_text(errors="replace"))
+    raw = a.log.read_bytes()
+    try:
+        log_text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        log_text = raw.decode("cp1252", errors="replace")  # a piped console log is in the Windows code page
+    lines = pick_lines(log_text)
+    # A piped log doesn't contain what the user typed (a console echoes it). Show the payout address the miner
+    # confirmed a line later, at the two prompts, exactly as a console window would.
+    payout = next((m.group(1) for l in lines if (m := re.match(r"^Payout address\s*:\s*(0x[0-9a-fA-F]{40})", l))), "")
+    expanded = []
+    for l in lines:
+        if l.startswith("Payout address (") and payout:
+            prompt, _, rest = l.partition("): ")
+            again, _, saved = rest.partition(": ")
+            expanded += [prompt + "): " + payout, again + ": " + payout, saved]
+        else:
+            expanded.append(l)
+    # The miner prints "…" (as in its source); a log captured through a pipe in the Windows code page shows U+FFFD instead.
+    lines = [l.replace("Trust Wallet�", "Trust Wallet…")[:150] for l in expanded]
     img = lambda name: (a.shots / name).resolve().as_uri()
 
     scenes, captions, rings, cursor = [], [], [], []
@@ -108,18 +127,15 @@ def main() -> None:
     # 4. the miner's console: setup, gas wallet, mining, claims (real output, revealed over time)
     t += 8.0
     con, at = [], 0.6
-    payout_typed = False
     for line in lines:
         entry = {"at": at, "text": line}
-        if re.match(r"^Payout address \(", line) and not payout_typed:
-            prompt, _, typed = line.partition("):")
-            entry = {"at": at, "text": prompt + "): " + typed.strip().split(" ")[0] if typed.strip() else line, "type": True, "cps": 22}
-            payout_typed = True
-            at += 2.4
+        if (re.match(r"^Payout address \(", line) or line.startswith("Type the address again")) and payout:
+            entry = {"at": at, "text": line, "type": True, "cps": 26}
+            at += 1.9
         if " accepted  epoch" in line:
             entry["cls"] = "ok"
             at += 1.6
-        elif "claimed " in line:
+        elif re.search(r"claimed\s+\d+ epoch", line):
             entry["cls"] = "ok"
             at += 1.2
         elif "MH/s total" in line or "table built" in line:
@@ -130,17 +146,17 @@ def main() -> None:
     dur = at + 4.0
     y_of = lambda i: TY + BAR + PAD + LINE * (i + 0.5)
     find = lambda pat: next((i for i, l in enumerate(con) if re.search(pat, l["text"])), None)
-    i_pay, i_gas, i_acc, i_clm = find(r"^Payout address \("), find(r"Send about"), find(r"accepted  epoch"), find(r"claimed ")
+    i_pay, i_gas, i_acc, i_clm = find(r"^Payout address \("), find(r"Send about"), find(r"accepted  epoch"), find(r"claimed\s+\d+ epoch")
     cam = [{"t": 0, "x": 960, "y": 540, "z": 0.98}]
     if i_pay is not None:
-        cam += [{"t": con[i_pay]["at"] - 0.6, "x": 900, "y": y_of(i_pay), "z": 1.55}, {"t": con[i_pay]["at"] + 2.6, "x": 900, "y": y_of(i_pay), "z": 1.55}]
+        cam += [{"t": con[i_pay]["at"] - 0.6, "x": 790, "y": y_of(i_pay), "z": 1.55}, {"t": con[i_pay]["at"] + 2.6, "x": 790, "y": y_of(i_pay), "z": 1.55}]
     if i_gas is not None:
-        cam += [{"t": con[i_gas]["at"] + 0.2, "x": 820, "y": y_of(i_gas + 1), "z": 1.6}, {"t": con[i_gas]["at"] + 3.6, "x": 820, "y": y_of(i_gas + 1), "z": 1.6}]
+        cam += [{"t": con[i_gas]["at"] + 0.2, "x": 790, "y": y_of(i_gas + 1), "z": 1.6}, {"t": con[i_gas]["at"] + 3.6, "x": 790, "y": y_of(i_gas + 1), "z": 1.6}]
     if i_acc is not None:
-        cam += [{"t": con[i_acc]["at"] - 0.8, "x": 960, "y": 540, "z": 1.0}, {"t": con[i_acc]["at"] + 0.4, "x": 1060, "y": y_of(i_acc), "z": 1.45},
-                {"t": con[i_acc]["at"] + 3.0, "x": 1060, "y": y_of(i_acc + 1), "z": 1.45}]
+        cam += [{"t": con[i_acc]["at"] - 0.8, "x": 960, "y": 540, "z": 1.0}, {"t": con[i_acc]["at"] + 0.4, "x": 800, "y": y_of(i_acc), "z": 1.45},
+                {"t": con[i_acc]["at"] + 3.0, "x": 800, "y": y_of(i_acc + 1), "z": 1.45}]
     if i_clm is not None:
-        cam += [{"t": con[i_clm]["at"] + 0.2, "x": 1000, "y": y_of(i_clm), "z": 1.5}, {"t": con[i_clm]["at"] + 3.2, "x": 1000, "y": y_of(i_clm), "z": 1.5}]
+        cam += [{"t": con[i_clm]["at"] + 0.2, "x": 800, "y": y_of(i_clm), "z": 1.5}, {"t": con[i_clm]["at"] + 3.2, "x": 800, "y": y_of(i_clm), "z": 1.5}]
     cam.append({"t": dur, "x": 960, "y": 540, "z": 1.0})
     cam.sort(key=lambda k: k["t"])
     scenes.append({"id": "miner", "kind": "terminal", "start": t, "end": t + dur, "title": "ProofMint-Miner.exe", "lines": con,
