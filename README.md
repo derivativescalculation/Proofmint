@@ -10,7 +10,7 @@ GPU proof-of-work mining for **$PROOF**, verified and settled entirely on BNB Sm
 - Rewards can be taken as PROOF or as **mining lots**: transferable ERC-721 receipts, each fully backed by and redeemable once for a fixed amount of PROOF.
 - Every proof, challenge, claim, lot and mint can be re-derived by an **independent auditor** from public chain data.
 
-> **Status: deployed on BNB Smart Chain mainnet. Mining opens 2026-12-10 16:46:35 UTC.**
+> **Status: deployed on BNB Smart Chain mainnet. Mining opens 2026-12-11 02:39:20 UTC.**
 > Site: https://proofmint-web-production.up.railway.app. The contracts are immutable, have no admin keys,
 > and are source-verified on Sourcify. They have **not had an external security audit** (owner decision,
 > docs/DECISIONS.md D-018). Use at your own risk; see `LICENSE`.
@@ -18,12 +18,17 @@ GPU proof-of-work mining for **$PROOF**, verified and settled entirely on BNB Sm
 
 | Contract (BSC, chain 56) | Address |
 |---|---|
-| ProofMining | `0x482601DC3B0f69837CEDDaE374ea68A6Bb56Dd24` |
-| ProofToken ($PROOF) | `0x77aC458C5a0Ec8F7186f606c8bae7BE508aad7C9` |
-| MiningLots (PMLOT) | `0xc7a5439be1f8C16C8029Fcf9d9aa7190dFAE3eaf` |
-| Treasury | `0xFe7054EdCC7B05070446FFc8177F4260d7d0b0c2` |
-| ProofMarket | `0xB0eE4B5db169100EcA4fC8B57f19229aa9e4D59f` |
-| LotMarket | `0xfBcF5B4d0211A5b54C5F681Dd394Ca923aFB3246` |
+| ProofMining | `0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC` |
+| ProofToken ($PROOF) | `0x4E189932E1415b6C6280a1071a11DB06604c8842` |
+| MiningLots (PMLOT) | `0xcC6A7156569f8B2dbf6F5f6e68E5c7C587704579` |
+| Treasury | `0x514318876d0aBe7f64C25Fc8F5d2aC682bcF1b25` |
+| ProofMarket | `0x7a74FEDd0E0eAb40C90Ce7430171021A425b7c39` |
+| LotMarket | `0x89B5d5B3186Bb3F1753E2d13c6fB3Ab0E82681d5` |
+
+**Retired, do not use:** the first deployment (ProofMining `0x482601DC3B0f69837CEDDaE374ea68A6Bb56Dd24`, token
+`0x77aC458C5a0Ec8F7186f606c8bae7BE508aad7C9`) was replaced before mining opened, when the emission changed to
+participation tiers (D-020). It is immutable and cannot be switched off. Any "PROOF" from it is not the project's
+token. Record: [deployments/56-system-retired-v1.json](deployments/56-system-retired-v1.json).
 
 Deployment record: [deployments/56-system.json](deployments/56-system.json). Pre-launch rehearsal on a mainnet
 fork: [deployments/56-launch-rehearsal.json](deployments/56-launch-rehearsal.json).

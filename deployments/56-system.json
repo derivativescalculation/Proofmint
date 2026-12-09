@@ -1,52 +1,61 @@
 {
   "chainId": 56,
   "preset": "mainnet-launch",
-  "ProofMining": "0x482601DC3B0f69837CEDDaE374ea68A6Bb56Dd24",
-  "ProofToken": "0x77aC458C5a0Ec8F7186f606c8bae7BE508aad7C9",
+  "ProofMining": "0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC",
+  "ProofToken": "0x4E189932E1415b6C6280a1071a11DB06604c8842",
   "deployer": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6",
-  "txHash": "0xebb414b9a290f4677308624e7a347524f9f383f08314985f0f04bff990065786",
-  "block": 138181164,
-  "gasUsed": 5435824,
-  "genesis": 1796921195,
+  "txHash": "0x15709981e7735f453cf830df44011e54b8ed9c554bec0f8df277368f8136662b",
+  "block": 138260148,
+  "gasUsed": 5820184,
+  "genesis": 1796956760,
   "config": {
     "epochLength": "3600",
     "submissionGrace": "600",
     "tableSize": "67108864",
-    "initialEpochReward": "300000000000000000000",
-    "halvingInterval": "35000",
+    "initialEpochReward": "500000000000000000000",
+    "halvingInterval": "18446744073709551615",
     "minDifficultyFloor": "268435456",
     "targetSubmissions": "200",
-    "startTime": "1796921195",
+    "startTime": "1796956760",
     "tokenName": "ProofMint",
     "tokenSymbol": "PROOF",
     "lotSize": "10000000000000000000",
     "feeRecipient": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6",
-    "feeBps": "200"
+    "feeBps": "200",
+    "maxSupply": "21000000000000000000000000",
+    "tierHashrate": [
+      "4500000000",
+      "45000000000"
+    ],
+    "tierReward": [
+      "2000000000000000000000",
+      "20000000000000000000000"
+    ]
   },
-  "deployedAt": "2026-12-08T16:45:50Z",
-  "MiningLots": "0xc7a5439be1f8C16C8029Fcf9d9aa7190dFAE3eaf",
+  "deployedAt": "2026-12-09T02:38:35Z",
+  "MiningLots": "0xcC6A7156569f8B2dbf6F5f6e68E5c7C587704579",
   "quotes": {
     "USDT": "0x55d398326f99059fF775485246999027B3197955",
     "USDC": "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d",
     "WBNB": "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c"
   },
-  "Treasury": "0xFe7054EdCC7B05070446FFc8177F4260d7d0b0c2",
-  "ProofMarket": "0xB0eE4B5db169100EcA4fC8B57f19229aa9e4D59f",
-  "LotMarket": "0xfBcF5B4d0211A5b54C5F681Dd394Ca923aFB3246",
+  "Treasury": "0x514318876d0aBe7f64C25Fc8F5d2aC682bcF1b25",
+  "ProofMarket": "0x7a74FEDd0E0eAb40C90Ce7430171021A425b7c39",
+  "LotMarket": "0x89B5d5B3186Bb3F1753E2d13c6fB3Ab0E82681d5",
   "systemTxs": {
     "Treasury": {
-      "tx": "0x51019af4b990e23f9be750847710369d9e780eb76af30d4c673693e30d002354",
-      "block": 138181191,
+      "tx": "0x0ca11d815f84a19ee983407f40bee360bd2d6c344576066cae9ad7c8c42c48c9",
+      "block": 138260172,
       "gasUsed": 1417807
     },
     "ProofMarket": {
-      "tx": "0xce4a7e25a6dd7f26f7339f7728ee7243b94f28534fda8b5ac05f70b5ce750b16",
-      "block": 138181206,
+      "tx": "0xdb0d022d9b97cab6bb6992439d2f95e2f7af100df09b7df021eb852869c27333",
+      "block": 138260183,
       "gasUsed": 2110157
     },
     "LotMarket": {
-      "tx": "0x74e8905c6a80bc2ecab98f046417566b81c9d40351f1e25ad9e2bba67b3d5c59",
-      "block": 138181219,
+      "tx": "0xdb6be4aca27bb76acf984b9e5f2f546fb2b54c7dd8550a07be1aba9726f10145",
+      "block": 138260195,
       "gasUsed": 1929001
     }
   },

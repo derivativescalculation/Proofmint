@@ -1,0 +1,59 @@
+{
+  "chainId": 56,
+  "preset": "mainnet-launch",
+  "ProofMining": "0x482601DC3B0f69837CEDDaE374ea68A6Bb56Dd24",
+  "ProofToken": "0x77aC458C5a0Ec8F7186f606c8bae7BE508aad7C9",
+  "deployer": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6",
+  "txHash": "0xebb414b9a290f4677308624e7a347524f9f383f08314985f0f04bff990065786",
+  "block": 138181164,
+  "gasUsed": 5435824,
+  "genesis": 1796921195,
+  "config": {
+    "epochLength": "3600",
+    "submissionGrace": "600",
+    "tableSize": "67108864",
+    "initialEpochReward": "300000000000000000000",
+    "halvingInterval": "35000",
+    "minDifficultyFloor": "268435456",
+    "targetSubmissions": "200",
+    "startTime": "1796921195",
+    "tokenName": "ProofMint",
+    "tokenSymbol": "PROOF",
+    "lotSize": "10000000000000000000",
+    "feeRecipient": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6",
+    "feeBps": "200"
+  },
+  "deployedAt": "2026-12-08T16:45:50Z",
+  "MiningLots": "0xc7a5439be1f8C16C8029Fcf9d9aa7190dFAE3eaf",
+  "quotes": {
+    "USDT": "0x55d398326f99059fF775485246999027B3197955",
+    "USDC": "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d",
+    "WBNB": "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c"
+  },
+  "Treasury": "0xFe7054EdCC7B05070446FFc8177F4260d7d0b0c2",
+  "ProofMarket": "0xB0eE4B5db169100EcA4fC8B57f19229aa9e4D59f",
+  "LotMarket": "0xfBcF5B4d0211A5b54C5F681Dd394Ca923aFB3246",
+  "systemTxs": {
+    "Treasury": {
+      "tx": "0x51019af4b990e23f9be750847710369d9e780eb76af30d4c673693e30d002354",
+      "block": 138181191,
+      "gasUsed": 1417807
+    },
+    "ProofMarket": {
+      "tx": "0xce4a7e25a6dd7f26f7339f7728ee7243b94f28534fda8b5ac05f70b5ce750b16",
+      "block": 138181206,
+      "gasUsed": 2110157
+    },
+    "LotMarket": {
+      "tx": "0x74e8905c6a80bc2ecab98f046417566b81c9d40351f1e25ad9e2bba67b3d5c59",
+      "block": 138181219,
+      "gasUsed": 1929001
+    }
+  },
+  "marketConfig": {
+    "takerFeeBps": 50,
+    "treasuryDelaySeconds": 172800,
+    "minOrderProof": "10000000000000000",
+    "treasuryOwner": "0x23092ad06aFA77eb3e49fBfF9eFc15e364FF7bb6"
+  }
+}

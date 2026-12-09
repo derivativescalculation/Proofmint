@@ -79,9 +79,9 @@ and API. It is gated on Phase D (external audit). Everything before it can proce
 
 | # | Item | Owner | Status |
 |---|---|---|---|
-| F1 | `deploy_system.py --preset mainnet-launch --launch --confirm-chain 56 --treasury-owner <wallet>`; on-chain bytecode verified | Dev + Owner (signs) | ✅ 2026-12-08, block 138181164, 0.00055 BNB; audit OK (31 checks) |
+| F1 | `deploy_system.py --preset mainnet-launch --launch --confirm-chain 56 --treasury-owner <wallet>`; on-chain bytecode verified | Dev + Owner (signs) | ✅ 2026-12-08, block 138260148 (participation tiers, D-020; replaces the retired first deployment at block 138181164); Sourcify exact match; audit OK (35 checks) |
 | F2 | Publish addresses; indexer, API, web and pool go live; monitoring on | Dev | 🔄 addresses in README, site live on the launch contracts; pool pending (E4) |
-| F3 | At start time (2026-12-10 16:46:35 UTC): first epoch opened, first proofs accepted, independent audit run | Dev | ⬜ |
+| F3 | At start time (2026-12-11 02:39:20 UTC): first epoch opened, first proofs accepted, independent audit run | Dev | ⬜ |
 | F4 | After epoch 0 settles: first claims, lot issuance and redemption verified on mainnet | Dev | ⬜ |
 | F5 | Daily independent audit for the first 2 weeks; anomaly alerts reviewed | Dev | ⬜ |
 | F6 | Incident runbook ready (RPC outage, pool outage, miner bug, contract issue: contracts are immutable, so the response is communication plus, if needed, a migration plan) | Dev + Owner | ⬜ |
