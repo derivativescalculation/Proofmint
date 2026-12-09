@@ -760,3 +760,43 @@ def test_claim_many_never_sends_a_transaction_expected_to_fail(deployed):
         chain.claim_many([1], alice)
     assert w3.eth.get_transaction_count(deployed.gas.address) == sent_before + 1  # nothing more was sent
     assert chain.gas_balance() > chain.submit_cost() > 0
+
+
+# == final review: RPC hiccups must not stop auto-claim or drop proofs ===============================
+def test_auto_claim_loop_survives_a_failing_check(monkeypatch, capsys):
+    class Stop(Exception):
+        pass
+
+    c, _ = _claimer(ClaimChain(lambda ch, eps, b: _rc(1)))
+    calls = []
+
+    def flaky(force=False):
+        calls.append(1)
+        if len(calls) == 1:
+            raise ConnectionError("429 Too Many Requests")
+
+    sleeps = []
+
+    def fake_sleep(_):
+        sleeps.append(1)
+        if len(sleeps) > 2:
+            raise Stop()
+
+    monkeypatch.setattr(c, "claim_due", flaky)
+    monkeypatch.setattr(cli.time, "sleep", fake_sleep)
+    with pytest.raises(Stop):
+        c.run()
+    assert len(calls) == 2  # the loop kept going after the failed check
+    assert "auto-claim: check failed" in capsys.readouterr().out
+
+
+def test_submitter_clock_falls_back_to_local_time_before_any_read():
+    class C:
+        grace = 20
+
+        def now(self):
+            raise ConnectionError("timeout")
+
+    sub = cli.Submitter(C(), MemLog())
+    assert abs(sub._block_time() - time.time()) < 2
+

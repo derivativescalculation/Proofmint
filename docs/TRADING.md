@@ -6,7 +6,7 @@ seller at any price.
 
 ## When
 
-The website's trading pages open 7 days after mining starts. This is a website setting (D-021), not a contract
+The website's trading pages open 7 days after mining starts (2026-12-16 08:30 UTC). This is a website setting (D-021), not a contract
 rule: the market contracts have no time lock, and PROOF can be transferred as soon as it is claimed. Early
 prices can be thin and volatile.
 
@@ -28,7 +28,7 @@ A mining lot is an NFT that can be redeemed once for exactly 10 PROOF from the l
 |---|---|
 | List | The owner lists a lot at a fixed price in USDT, USDC or WBNB. The lot is escrowed until it sells or is cancelled |
 | Buy | The buyer pays the price plus a 0.5% fee |
-| Bid | Anyone can bid a price per lot for any lot, for one or more lots. The bid is escrowed. Owners can sell into it |
+| Bid | Anyone can bid a price per lot for any lot, for one or more lots. The bid is escrowed. Owners can sell into it and receive the bid price minus the 0.5% fee |
 | Redeemed lots | A redeemed lot is burned and can't be listed or sold. A listed (escrowed) lot can't be redeemed until the listing is cancelled |
 
 ## Approvals

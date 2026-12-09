@@ -227,7 +227,7 @@ def main() -> None:
         say("Each proof costs about 0.00006 BNB and each claim about 0.00002 BNB. Waiting for the deposit (Ctrl+C to quit)...")
         while _retry(f"reach {mask_url(rpc)}", lambda: w3.from_wei(w3.eth.get_balance(gas_addr), "ether")) < MIN_GAS_BNB:
             time.sleep(15)
-    say(f"Gas balance    : {w3.from_wei(w3.eth.get_balance(gas_addr), 'ether')} BNB\n")
+    say(f"Gas balance    : {_retry(f'reach {mask_url(rpc)}', lambda: w3.from_wei(w3.eth.get_balance(gas_addr), 'ether'))} BNB\n")
     os.environ[KEY_NAME] = key
     del key
     sys.argv = ["proofminer", "--backend", cfg.get("backend", "auto"), "mine", "--rpc", rpc, "--contract", contract,

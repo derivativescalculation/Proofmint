@@ -161,6 +161,9 @@ class Indexer:
         row = self.db.execute("SELECT v FROM meta WHERE k='contracts'").fetchone()
         if row and json.loads(row[0]) != ident:
             raise SystemExit(f"{db_path} was built for other contracts ({row[0]}); use a new database for this deployment")
+        if not row and (self.db.execute("SELECT 1 FROM events LIMIT 1").fetchone()
+                        or self.db.execute("SELECT 1 FROM meta WHERE k='last_block'").fetchone()):
+            raise SystemExit(f"{db_path} holds data from an unknown deployment; use a new database for this deployment")
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO meta VALUES ('contracts', ?)", (json.dumps(ident, sort_keys=True),))
         # Liveness, read by the watchdog (serve.py) and /api/health
@@ -168,6 +171,7 @@ class Indexer:
         self.caught_up = False
         self.last_ok = 0.0
         self.last_error: str | None = None
+        self.heartbeat = time.monotonic()  # set on every loop pass, success or failure (read by the watchdog)
         self._sync_written = 0.0
 
     def last(self) -> int:
@@ -253,6 +257,7 @@ class Indexer:
         backoff = 0.0
         stop = stop or threading.Event()
         while not stop.is_set():
+            self.heartbeat = time.monotonic()
             try:
                 n = self.sync_once()
                 if n:

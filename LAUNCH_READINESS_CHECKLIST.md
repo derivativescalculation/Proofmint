@@ -1,5 +1,7 @@
 # ProofMint launch-readiness checklist
 
+> Point-in-time report on the v2 deployment, which was retired before mining opened. Current contracts and dates: README.md.
+
 Audit of 2026-12-09, commit `2323cea`; the live site runs `32de667`. Details and evidence are in `AUDIT_REPORT_2026-12-09.md`.
 
 Statuses:

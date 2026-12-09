@@ -78,7 +78,7 @@ and total supply. Any unrecorded third-party proof or claim makes it fail. A pro
 Approach A from MINING_LOTS_PROPOSAL.md: fixed-size ERC-721 lots issued from verified, epoch-settled PROOF
 entitlement (never raw hashes), fully backed by PROOF held in MiningLots. Remainders carry forward; direct
 PROOF withdrawal is optional; redemption burns the lot. Lot size: 1% of one epoch's emission in tests,
-10 PROOF as the launch placeholder (not final).
+10 PROOF as the launch placeholder (later made final: GO_LIVE A12).
 
 ## D-015 · External audit required before any real $PROOF launch (2026-12-08)
 This supersedes the earlier instruction to launch without an audit. Required first: an external smart
@@ -99,7 +99,7 @@ treats any other mint as an error. This supersedes "100% mining" (README, ARCHIT
 
 ## D-018 · Launch before the external audit (2026-12-08)
 Owner decision ("make it real, go live to public"). This supersedes D-015's gate. Launched with the
-internal review, 112 forge tests (unit, fuzz, invariant, reentrancy; 1 opt-in FFI suite skipped by default), Slither triage, the independent
+internal review, 112 forge tests (119 after D-022) (unit, fuzz, invariant, reentrancy; 1 opt-in FFI suite skipped by default), Slither triage, the independent
 auditor, a 24-hour-class GPU stability programme, the bounded tPROOF mainnet run, and a full-system
 rehearsal on a BSC mainnet fork (`tools/launch_rehearsal.py`, `deployments/56-launch-rehearsal.json`).
 The site states plainly that the contracts are unaudited. The treasury owner and the deployer are the
@@ -130,7 +130,7 @@ This replaces the first launch deployment (block 138181164). That deployment is 
 disabled, so it is marked as retired everywhere addresses are published.
 
 ## D-021 · Marketplace opens 7 days after mining starts (website gate) (2026-12-08)
-Owner decision. The official site opens trading on `genesis + 7 days` (2026-12-18 02:39:20 UTC) and shows a
+Owner decision. The official site opens trading on `genesis + 7 days` (2026-12-18 02:39:20 UTC for v2; 2026-12-16 08:30:00 UTC for the live v4 deployment, D-023) and shows a
 countdown until then (`marketOpensAt` in the deployment record; `PROOFMINT_MARKET_OPENS_AT` overrides it).
 The market contracts themselves have no time gate and no admin, and PROOF is transferable once mined: direct
 contract calls or third-party venues are possible earlier. The owner chose this over a token-level transfer

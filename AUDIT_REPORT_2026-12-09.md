@@ -1,5 +1,7 @@
 # ProofMint: end-to-end technical, website and launch-readiness audit
 
+> Point-in-time report on the v2 deployment, which was retired before mining opened. Current contracts and dates: README.md.
+
 Date: 2026-12-09 (UTC). Audited commit: `2323ceab60d3fd36999087d9d8edb5ea35e46fe3` on branch `audit/2026-12-09`. The live site runs `32de667`. The commits are compared in §B.
 
 This is an internal audit, carried out by the project's own engineering tooling and reviewers. **It is not an independent security audit** and must not be presented as one.

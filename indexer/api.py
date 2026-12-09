@@ -64,6 +64,7 @@ ORDER_PAGE = 200            # activeOrders page size
 MAX_ORDERS = 20_000         # safety bound on the live order book read
 STALE_SECONDS = int(os.environ.get("PROOFMINT_STALE_SECONDS", "600"))
 CLIENT_GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
+MEDIA_CHUNK = 2 * 1024 * 1024  # largest byte range answered at once (video)
 RATE_LIMIT_HINTS = ("-32005", "rate limit", "batch length", "batch size", "batch too large", "limit exceeded",
                     "too many requests", "429", "-32029")
 # Browser-side RPC hosts per chain (the wallet modal's read transport, wallet/src/lib/wagmi.ts). Local chains
@@ -354,7 +355,7 @@ class Api:
             i += 2
             if cur is None:
                 reward = int(self.cfg["initialEpochReward"])  # base tier until the network has run an epoch
-            elif last_opened != cur:
+            elif not started or last_opened != cur:
                 reward = nxt  # not opened yet: what it will get when it opens
             extra = {"nextEpochReward": str(nxt), "measuredHashrate": measured, "emissionAssigned": str(assigned)}
         reward = None if reward is None else str(reward)
@@ -557,7 +558,7 @@ class Api:
     def market_view(self):
         out = {"orders": [], "trades": [], "listings": [], "bids": []}
         blk = self.w3.eth.get_block("latest")
-        now, at = blk["timestamp"], blk["number"]
+        now, at = blk["timestamp"], max(0, blk["number"] - 3)
         if self.market:
             mf = self.market.functions
             count = mf.activeOrderCount().call(block_identifier=at)
@@ -751,8 +752,8 @@ def make_handler(api: Api, assistant, assist_per_minute: int | None = None, assi
                     start, end = -1, -1
                 if not (0 <= start <= end) or start >= len(body):
                     return self._send(416, b"", ctype, cache, (*extra, ("Content-Range", f"bytes */{len(body)}")), compress=False)
-                end = min(end, len(body) - 1)
-                return self._send(206, body[start:end + 1], ctype, cache, (*extra, ("Content-Range", f"bytes {start}-{end}/{len(body)}")), compress=False)
+                end = min(end, start + MEDIA_CHUNK - 1, len(body) - 1)
+                return self._send(206, memoryview(body)[start:end + 1], ctype, cache, (*extra, ("Content-Range", f"bytes {start}-{end}/{len(body)}")), compress=False)
             self._send(200, body, ctype, cache, extra, compress=f.suffix not in MEDIA)
 
         def log_message(self, *a):
@@ -767,7 +768,10 @@ def make_handler(api: Api, assistant, assist_per_minute: int | None = None, assi
             u = urlparse(self.path)
             parts = [p for p in u.path.split("/") if p]
             if not parts or parts[0] != "api":
-                return self._static(u.path)
+                try:
+                    return self._static(u.path)
+                except (*CLIENT_GONE, TimeoutError):  # the browser stopped reading (e.g. after video metadata)
+                    return None
             try:
                 q = parse_qs(u.query)
                 lim = clamp_limit(q.get("limit", [None])[0])
@@ -819,21 +823,23 @@ def make_handler(api: Api, assistant, assist_per_minute: int | None = None, assi
             if urlparse(self.path).path != "/api/assist":
                 return self._json({"error": "not found"}, 404, cors=False)
             try:
+                raw = self.headers.get("Content-Length")
+                if raw is None:
+                    return self._json({"error": "length required"}, 411, cors=False)
+                n = parse_int(raw.strip(), 0, 2**31)
+                data = self.rfile.read(min(n, MAX_BODY)) if n else b""  # read first: early answers then arrive intact
+                if n > MAX_BODY:
+                    self.close_connection = True
+                    return self._json({"error": "payload too large"}, 413, cors=False)
                 origin = self.headers.get("Origin")
                 if origin:  # browsers send Origin on POST: only this site may call the assistant
                     host = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").lower()
                     if urlparse(origin).netloc.lower() != host:
                         return self._json({"error": "forbidden"}, 403, cors=False)
-                raw = self.headers.get("Content-Length")
-                if raw is None:
-                    return self._json({"error": "length required"}, 411, cors=False)
-                n = parse_int(raw.strip(), 0, 2**31)
-                if n > MAX_BODY:
-                    return self._json({"error": "payload too large"}, 413, cors=False)
                 if not limiter.allow(self._client()):
                     return self._json({"error": "rate limited"}, 429, cors=False, extra=(("Retry-After", "60"),))
                 try:
-                    body = json.loads(self.rfile.read(n) or b"{}")
+                    body = json.loads(data or b"{}")
                 except ValueError:
                     raise BadRequest from None
                 if not isinstance(body, dict):

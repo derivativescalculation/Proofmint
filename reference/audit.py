@@ -37,7 +37,7 @@ from eth_utils import keccak
 from web3 import Web3
 from web3.middleware import ExtraDataToPOAMiddleware
 
-from .protocol import JOB_TAG, MAX_UINT256, job_header
+from .protocol import JOB_TAG, JOB_TAG_V1, MAX_UINT256, job_header
 from .autolykos2 import hit as ref_hit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -407,7 +407,7 @@ def main() -> None:
         a = ev.args
         if ev.event == "EpochOpened":
             e = a.epoch
-            prev = challenge[last_opened] if last_opened is not None else keccak(encode(["bytes32", "uint256", "address"], [JOB_TAG, chain_id, addr]))
+            prev = challenge[last_opened] if last_opened is not None else keccak(encode(["bytes32", "uint256", "address"], [JOB_TAG if header_has_difficulty else JOB_TAG_V1, chain_id, addr]))
             parent = block(ev.blockNumber)["parentHash"]
             r.ok(a.parentBlockHash == bytes(parent), f"epoch {e}: logged parent hash is not the real parent block")
             r.ok(a.entropy == entropy, f"epoch {e}: logged entropy differs from the recomputed proof hash chain")

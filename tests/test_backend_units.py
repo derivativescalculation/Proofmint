@@ -304,10 +304,15 @@ def _run_watchdog(idx, alive=True, head=None, stale_after=600, rounds=100):
     return reasons
 
 
-def test_watchdog_exits_when_indexer_dies_or_stalls_while_chain_moves():
+def test_watchdog_exits_only_when_the_indexer_is_dead_or_wedged():
     assert "not running" in _run_watchdog(_Idx(), alive=False)[0]
+    # index not advancing while the loop keeps running (logs RPC down or lagging): no restart, the site stays up
     moving = (1000 + i for i in range(10_000))
-    assert "unchanged" in _run_watchdog(_Idx(), head=moving)[0]
+    assert _run_watchdog(_Idx(), head=moving) == []
+
+    class Wedged(_Idx):
+        heartbeat = -10_000.0  # the loop stopped turning long ago
+    assert "has not run" in _run_watchdog(Wedged(), head=(1000 + i for i in range(10_000)))[0]
     # chain not moving (local node) or RPC unreachable: no exit
     assert _run_watchdog(_Idx(), head=(1000 for _ in range(10_000))) == []
 

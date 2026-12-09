@@ -1,6 +1,6 @@
-# ProofMint Protocol v1 — Mining Specification
+# ProofMint Protocol — Mining Specification (job format v2)
 
-Status: prototype (devnet). Parameters marked *placeholder* are not tokenomics decisions.
+Status: deployed on BSC mainnet (v4; docs/DECISIONS.md D-022, D-023).
 
 ## 1. Proof-of-work function
 
@@ -21,7 +21,7 @@ H          = BLAKE2b-256
 - `msg` (32 bytes): the ProofMint job header (section 2).
 - `nonce`: 8 bytes, chosen by the miner, hashed big-endian.
 - `h`: the epoch number, 4 bytes big-endian. A new epoch means a new table.
-- `N`: table size (`tableSize`), fixed at deployment. Devnet and testnet use 2^26 elements
+- `N`: table size (`tableSize`), fixed at deployment. The launch deployment uses 2^26 elements
   (a 2 GiB table), which fits 4 GB+ GPUs.
 
 Mining is memory-bound. A miner precomputes all `N` elements (2^26 × 65 BLAKE2b compressions,

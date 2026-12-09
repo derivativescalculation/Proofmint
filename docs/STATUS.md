@@ -1,6 +1,6 @@
 # ProofMint — Implementation Status
 
-Updated 2026-12-08. Legend:
+Updated 2026-12-09. Legend:
 - **Implemented**: code in this repository with automated tests passing locally.
 - **Deployed**: live on a public network.
 - **Proposed**: design document only.
@@ -13,7 +13,7 @@ Nothing in this repository has had an **external** security audit. The owner cho
 | Contract | Status | Tests | Public deployment |
 |---|---|---|---|
 | `lib/Autolykos2.sol` (on-chain PoW verifier) | Implemented | Ergo vector, 10 shared vectors, 201 random differential cases vs Python, verified on the BSC mainnet client | Used by the deployments below |
-| `ProofMining.sol` (epochs, challenge, verification, claims) | Implemented | 24 security tests (Q1–Q10), 12 unit tests, 6 invariants, 6 launch-parameter tests | **BSC mainnet** `0x74eC26c1f524AbB1b0CAa635d86ba8D100F48961` (mining opens 2026-12-09 08:30 UTC). Earlier tPROOF test: `docs/MAINNET_TEST.md` |
+| `ProofMining.sol` (epochs, challenge, verification, claims) | Implemented | 27 security tests (Q1–Q10), 12 unit tests, 6 invariants, 8 launch-parameter tests | **BSC mainnet** `0x74eC26c1f524AbB1b0CAa635d86ba8D100F48961` (mining opens 2026-12-09 08:30 UTC). Earlier tPROOF test: `docs/MAINNET_TEST.md` |
 | `ProofToken.sol` (capped BEP-20) | Implemented | covered above | **BSC mainnet** `0xa3136680759A14bc433857325A542428F9B4eE51` |
 | `MiningLots.sol` (ERC-721 lots) | Implemented | 15 unit/fuzz tests, 4 invariants (backing, entitlement conservation, supply accounting, lot counters), lots end to end on anvil | **BSC mainnet** `0x2E7c3a6e624Cf6042A61Bb21Bb760dB1663927d8` |
 | `ProofMarket.sol` (PROOF order book) | Implemented | 10 unit/fuzz tests | **BSC mainnet** `0xA2Cc4d143243Ee087Dc573f228c898f2b96d9F92` (site opens trading 2026-12-16) |
@@ -21,7 +21,7 @@ Nothing in this repository has had an **external** security audit. The owner cho
 | `Treasury.sol` (timelocked fee reserves) | Implemented | 2 tests | **BSC mainnet** `0x14beb6642143f488d4C0BFD802B578B010eFF276` |
 | `PoolPayout.sol` (non-custodial pool payouts) | Implemented | 2 tests, plus lots pull, plus pool end to end on anvil | Not deployed (no official pool, D-019) |
 
-Totals: 119 tests passing, 1 skipped, plus 1 opt-in FFI differential suite. Python: 169 tests plus the browser end-to-end test.
+Totals: 119 tests passing, 1 skipped, plus 1 opt-in FFI differential suite. Python: 175 tests plus the browser end-to-end test.
 
 Marketplace security: 7 invariants (ProofMarket escrow = open orders, token conservation, buy-escrow
 coverage; LotMarket escrowed lots = listings, bid escrow, conservation; Treasury reserve accounting) and 5

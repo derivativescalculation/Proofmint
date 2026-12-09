@@ -21,7 +21,7 @@ The repository root holds the files Railway uses:
 
 The live service runs with:
 `PROOFMINT_RPC=https://bsc-dataseed.bnbchain.org`, `PROOFMINT_LOGS_RPC=https://bsc-rpc.publicnode.com`,
-`PROOFMINT_STEP=5000`, `PROOFMINT_SYSTEM_FILE=deployments/56-system.json`, `PROOFMINT_DB=/data/proofmint-launch-v2.db`,
+`PROOFMINT_STEP=5000`, `PROOFMINT_CONFIRMATIONS=15`, `PROOFMINT_SYSTEM_FILE=deployments/56-system.json`, `PROOFMINT_DB=/data/proofmint-launch-v4.db`,
 `RAILWAY_RUN_UID=0`, and a volume at `/data`.
 
 On Windows, set variables containing `/` paths from PowerShell or the dashboard. Git Bash rewrites `/data/...` into a

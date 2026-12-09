@@ -204,7 +204,7 @@ def claude_answer(question: str, telemetry: dict, network: dict | None) -> str |
     if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")
             or os.environ.get("ANTHROPIC_PROFILE")):
         return None
-    client = anthropic.Anthropic()
+    client = anthropic.Anthropic(timeout=30, max_retries=1)  # never hold a request thread for minutes
     context = json.dumps({"telemetry": telemetry, "network": network}, default=str)[:8000]
     try:
         response = client.beta.messages.create(
@@ -229,6 +229,8 @@ def claude_answer(question: str, telemetry: dict, network: dict | None) -> str |
     except anthropic.APIStatusError:
         return None
     except anthropic.APIConnectionError:
+        return None
+    except anthropic.APIError:  # anything else from the API: fall back to the built-in answers
         return None
     if response.stop_reason == "refusal":
         return None

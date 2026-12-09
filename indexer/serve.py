@@ -55,17 +55,21 @@ def _die(reason: str) -> None:
 
 def watchdog(idx, thread: threading.Thread, chain_head, stale_after: float = 600, period: float = 30,
              exit_fn=_die, clock=time.monotonic, sleep=time.sleep, stop: threading.Event | None = None) -> None:
-    """Calls `exit_fn(reason)` if the indexer `thread` dies, or if `idx.indexed_to` stays the same for
-    `stale_after` seconds while `chain_head()` moves. An unreachable chain (chain_head raising) never triggers
-    an exit by itself."""
-    seen, since, head_then = idx.indexed_to, clock(), None
+    """Calls `exit_fn(reason)` (a process restart) only when restarting can help: the indexer `thread` died, or
+    its loop stopped turning (`idx.heartbeat` older than `stale_after`). An index that stops advancing while the
+    loop keeps running means an upstream RPC problem (logs endpoint down or lagging, rate limits); a restart
+    cannot fix that, so it is reported (log line, /api/health `stale`) and the site keeps serving."""
+    seen, since, head_then, warned = idx.indexed_to, clock(), None, False
     while not (stop and stop.is_set()):
         sleep(period)
         if not thread.is_alive():
             return exit_fn("indexer thread is not running")
+        beat = getattr(idx, "heartbeat", None)
+        if beat is not None and clock() - beat >= stale_after:
+            return exit_fn(f"indexer loop has not run for {int(clock() - beat)} s")
         now, cur = clock(), idx.indexed_to
         if cur != seen:
-            seen, since, head_then = cur, now, None
+            seen, since, head_then, warned = cur, now, None, False
             continue
         try:
             head = chain_head()
@@ -74,8 +78,10 @@ def watchdog(idx, thread: threading.Thread, chain_head, stale_after: float = 600
         if head_then is None:
             head_then = head
             continue
-        if now - since >= stale_after and head > head_then and head > cur:
-            return exit_fn(f"indexed block {cur} unchanged for {int(now - since)} s while the chain moved {head_then} -> {head}")
+        if now - since >= stale_after and head > head_then and head > cur and not warned:
+            warned = True
+            print(time.strftime("%H:%M:%S"), f"watchdog: indexed block {cur} unchanged for {int(now - since)} s while the chain "
+                  f"moved {head_then} -> {head}; indexer loop alive, last error {getattr(idx, 'last_error', None)}", flush=True)
 
 
 def main() -> None:

@@ -42,6 +42,7 @@
   };
   const errIface = new E.Interface([
     "error NotStarted()", "error EpochOutOfRange()", "error AlreadyClaimed()", "error NothingToIssue()",
+    "error EpochNotOpen()", "error EpochNotFinal()", "error NothingToClaim()",
     "error InsufficientProgress()", "error NotAuthorized()", "error ZeroAmount()", "error InvalidOrder()",
     "error OrderNotActive()", "error NotMaker()", "error NotExpired()", "error Expired()", "error NothingFilled()",
     "error SlippageExceeded()", "error LengthMismatch()", "error UnsupportedQuote()", "error InvalidPrice()",
@@ -55,6 +56,8 @@
     NothingToIssue: "Not enough entitlement for a lot", InsufficientProgress: "Amount exceeds entitlement",
     SlippageExceeded: "Price moved, try again", NothingFilled: "Orders already filled", PriceAboveMax: "Price changed",
     NotListed: "No longer listed", BidExhausted: "Bid already filled", ExpiredOrder: "Expired",
+    AlreadyClaimed: "Already claimed (the miner may have claimed it). Refresh", EpochNotFinal: "That epoch is still settling",
+    NothingToClaim: "Nothing to claim for that epoch", EpochNotOpen: "That epoch was never opened",
   };
 
   const st = {
@@ -364,7 +367,8 @@
       h += `<section class="section"><div class="section-h"><h2>Monitoring</h2></div>${panel(null, table(["Signal", "Epoch", "Detail"], alerts.map(({ type, epoch, ...r }) =>
         [`<span class="tag warn">${esc(String(type).replace(/_/g, " "))}</span>`, esc(epoch ?? "—"),
          `<span class="muted">${Object.entries(r).filter(([k]) => !["note", "tx", "lived_blocks"].includes(k)).map(([k, v]) => {
-            const val = /hashrate|median/.test(k) ? hs(v).replace(/<[^>]+>/g, "") : k === "share" ? `${(v * 100).toFixed(1)}%`
+            const val = /hashrate|trailing_median/.test(k) ? hs(v).replace(/<[^>]+>/g, "") : k === "share" ? `${(v * 100).toFixed(1)}%`
+              : Array.isArray(v) ? v.map((x) => (/^0x[0-9a-fA-F]{40}$/.test(String(x)) ? short(x) : x)).join(", ")
               : /^0x[0-9a-fA-F]{40}$/.test(String(v)) ? short(v) : typeof v === "number" ? compact(v) : v;
             return `${esc(k.replace(/_/g, " "))} ${esc(val)}`;
           }).join(" · ")}</span>`])))}</section>`;
@@ -853,13 +857,13 @@
   // ------------------------------------------------------------------------------------------- mine
   const TUTORIAL = { src: "media/tutorial.mp4", poster: "media/tutorial-poster.jpg", caption: "Download, payout address, gas wallet, mining and automatic claims · 1 min" };
   const REL = {
-    version: "1.0.1", size: "32.8 MB",
-    zip: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.1/ProofMint-Miner-1.0.1-windows-x64.zip",
-    sums: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.1/SHA256SUMS.txt",
-    page: "https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.1",
+    version: "1.0.2", size: "32.8 MB",
+    zip: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.2/ProofMint-Miner-1.0.2-windows-x64.zip",
+    sums: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.2/SHA256SUMS.txt",
+    page: "https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.2",
     repo: "https://github.com/derivativescalculation/Proofmint",
     guide: "https://github.com/derivativescalculation/Proofmint/blob/main/docs/MINING.md",
-    sha256: "f2ec156e21737ea0610b982d01fb624509a8b5cee03cbda278dd9dd2bdb83662",
+    sha256: "bc0782b3c3765090c626f0f2aadfd53fc5e297cc32913c22964e8c20bcaaa3d1",
   };
   const FAQ = (c) => [
     ["When does mining start?", `${new Date(c.genesis * 1000).toUTCString().replace("GMT", "UTC")}. Start the miner any time before; it waits and begins by itself.`],
@@ -933,13 +937,14 @@ python -m proofminer.app         <span class="c"># same setup as the Windows app
     return `${head("Risks", "Read before you mine or trade")}
       ${panel(null, `<div class="panel-b steps">
         ${li("Smart contracts", "The contracts are immutable and have no admin keys, so nobody can change, pause or upgrade them. That includes fixing a bug. They are open source and source-verified, and they have been tested extensively. They have not had an external security audit.")}
-        ${li("Retired deployments", `Two earlier deployments were retired before launch and still exist on-chain, including tokens also named ${sym()}. Only the token listed on this site's overview is ProofMint ${sym()}.`)}
+        ${li("Retired deployments", `Earlier deployments were retired before launch and still exist on-chain, including tokens also named ${sym()}. Only the token listed in this site's Contracts table is ProofMint ${sym()}.`)}
         ${li("Mining costs", "Mining uses electricity and pays BNB gas for every proof. Rewards depend on total network hashrate and are not guaranteed to cover costs. Estimates on this site are not promises.")}
         ${li("Market value and liquidity", `${sym()} and mining lots have no guaranteed price. Trading is peer to peer with no market maker: there may be no buyer or seller at any price. Lots can trade above or below their ${sym()} value.`)}
         ${li("Miner software", "The Windows miner is open source but not code-signed. It has been tested on an NVIDIA GTX 1660 SUPER; other GPUs, multi-GPU rigs and Linux are untested.")}
         ${li("Gas wallet", "The miner keeps its gas wallet's private key in a plain file next to the program. Anyone with that file can spend its BNB. Keep only a little BNB there and never share the file.")}
         ${li("Payout wallet", "Use a wallet you control and can sign with, never an exchange deposit address. Rewards are credited to that address on the contracts and can only be moved by it.")}
         ${li("Fee wallet", "The 2% mining fee is minted to a single team-controlled wallet, not to the timelocked Treasury contract.")}
+        ${li("Treasury", "The Treasury contract that collects marketplace fees is controlled by the team wallet, with a 48-hour delay on every withdrawal.")}
         ${li("Your keys", "Connecting a wallet only shares your address, and every transaction asks you first. Never share your seed phrase or private key with anyone, including this site and its assistant.")}
       </div>`)}`;
   }

@@ -200,9 +200,8 @@ class Submitter(threading.Thread):
             self._clock_offset = now - time.time()
             return now
         except Exception:
-            if self._clock_offset is None:
-                raise
-            return time.time() + self._clock_offset
+            # Before any successful read, assume the local clock (BSC block times track wall time closely).
+            return time.time() + (self._clock_offset or 0)
 
     def run(self) -> None:
         while True:
@@ -323,7 +322,10 @@ class AutoClaimer(threading.Thread):
             log(f"auto-claim: initial scan failed ({exc}); continuing with this session's epochs")
         while True:
             time.sleep(min(self.every, 300))
-            self.claim_due()
+            try:
+                self.claim_due()
+            except Exception as exc:  # one RPC hiccup must not end automatic claims for the session
+                log(f"auto-claim: check failed ({scrub(str(exc))[:160]}); retrying later")
 
     def _credited(self, b: str) -> int:
         return self.chain.lots.functions.credited(b).call() if self.chain.lots else self.chain.balance(b)
@@ -696,9 +698,15 @@ def cmd_mine(args) -> None:
     log(f"beneficiaries {', '.join(beneficiaries)} | submitter {chain.account.address} | {table_desc(chain.table_size)} | "
         f"epoch {chain.epoch_length}s + grace {chain.grace}s")
 
-    while chain.current_epoch() < 0:
-        wait = chain.genesis - chain.now()
-        log(f"mining starts at {time.strftime('%H:%M:%S', time.localtime(chain.genesis))} (in {wait}s); waiting")
+    while True:
+        try:
+            if chain.current_epoch() >= 0:
+                break
+            wait = chain.genesis - chain.now()
+            log(f"mining starts at {time.strftime('%H:%M:%S', time.localtime(chain.genesis))} (in {wait}s); waiting")
+        except Exception as exc:  # keep waiting through RPC trouble instead of exiting before the start
+            wait = 15
+            log(f"cannot read the chain clock ({scrub(str(exc))[:160]}); retrying in 15 s")
         time.sleep(min(max(wait, 1), 15))
 
     # Memory pre-flight per physical GPU (host commit counts every table: the driver backs each with commit).

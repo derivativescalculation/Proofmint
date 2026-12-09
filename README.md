@@ -5,7 +5,7 @@ GPU proof-of-work mining for **$PROOF**, verified and settled entirely on BNB Sm
 **Mine. Inscribe. Trade.**
 
 - Miners run **Autolykos v2**, a memory-bound GPU algorithm, on their own GPUs (OpenCL on any vendor; CUDA on NVIDIA).
-- Every proof is **verified on-chain** (~1.05–1.12M gas) using BSC's BLAKE2b precompile. No operator, pool or server can mint.
+- Every proof is **verified on-chain** (~1.04–1.12M gas) using BSC's BLAKE2b precompile. No operator, pool or server can mint.
 - Emission is **capped and grows with participation**: each epoch's reward (500 / 2,000 / 20,000 PROOF by network hashrate) is split pro rata by verified work.
 - Rewards can be taken as PROOF or as **mining lots**: transferable ERC-721 receipts, each fully backed by and redeemable once for a fixed amount of PROOF.
 - Every proof, challenge, claim, lot and mint can be re-derived by an **independent auditor** from public chain data.
@@ -36,7 +36,7 @@ switched off, so they still open at their own start times. Any "PROOF" from them
 
 Deployment record: [deployments/56-system.json](deployments/56-system.json). Live verification (creation, wiring, every
 parameter, Sourcify exact match, the site's config): [deployments/56-live-verification.json](deployments/56-live-verification.json).
-Pre-launch rehearsal on a mainnet fork: [deployments/56-launch-rehearsal-v3.json](deployments/56-launch-rehearsal-v3.json).
+Pre-launch rehearsal on a mainnet fork (same code; v3 start-time setting): [deployments/56-launch-rehearsal-v3.json](deployments/56-launch-rehearsal-v3.json).
 
 ## What is implemented
 
@@ -45,13 +45,13 @@ Pre-launch rehearsal on a mainnet fork: [deployments/56-launch-rehearsal-v3.json
 | Autolykos v2 GPU miner (OpenCL default, CUDA optional, multi-device) | Implemented; OpenCL 47.2 MH/s and CUDA 39.4 MH/s measured on a GTX 1660 SUPER |
 | On-chain proof verification, epochs, emission, claims (`ProofMining`, `ProofToken`) | **Deployed on BSC mainnet** (addresses above); tested; an earlier version was exercised on BSC mainnet with tPROOF |
 | Mining lots: ERC-721, issuance from verified entitlement, redemption, direct withdrawal (`MiningLots`) | **Deployed on BSC mainnet**; tested locally and on a mainnet fork |
-| P2P marketplace: PROOF order book (`ProofMarket`), lot listings and any-lot bids (`LotMarket`), fee treasury | **Deployed on BSC mainnet**; unit, invariant and reentrancy tests, mainnet-fork rehearsal. The website opens trading 2026-12-18 |
+| P2P marketplace: PROOF order book (`ProofMarket`), lot listings and any-lot bids (`LotMarket`), fee treasury | **Deployed on BSC mainnet**; unit, invariant and reentrancy tests, mainnet-fork rehearsal. The website opens trading 2026-12-16 08:30 UTC |
 | Mining pool with non-custodial Merkle payouts (`pool/`, `PoolPayout`) | Implemented; tested locally; not deployed (no official pool, D-019) |
 | Independent auditor (proofs, challenges, claims, lots, supply) | Implemented; mutation-tested |
 | Indexer, public API, AI mining assistant | Implemented; integration-tested against real chain activity |
 | Web app (`web/`): network, explorer, PROOF order book, lot market, portfolio (claims, lots), mining guide | Implemented; browser end-to-end test (headless Chrome, every action checked on-chain) |
 | Hosting: one container (indexer + API + web) on Railway | Live: https://proofmint-web-production.up.railway.app, on the mainnet launch contracts (`/api/config` returns the addresses above) |
-| Windows miner package | [Release v1.0.0](https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.0) with SHA-256 checksums; not code-signed |
+| Windows miner package | [Release v1.0.2](https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.2) with SHA-256 checksums; not code-signed (use 1.0.1 or later; 1.0.0 targets a retired deployment) |
 
 ## What has been tested, and what has not
 

@@ -26,10 +26,10 @@ electricity and may cost more than it earns.
 
 ## Windows (ready-to-run)
 
-1. Download `ProofMint-Miner-<version>-windows-x64.zip` from the GitHub release page. Check its SHA-256 against
+1. Download `ProofMint-Miner-1.0.2-windows-x64.zip` from the [v1.0.2 release](https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.2). Check its SHA-256 against
    `SHA256SUMS.txt` (PowerShell: `Get-FileHash .\ProofMint-Miner-*.zip`).
 2. Unzip it anywhere and run `ProofMint-Miner.exe`.
-3. Enter your payout address.
+3. Enter your payout address, then type it again to confirm.
 4. The miner creates a gas wallet on your PC and shows its address. Send about 0.005 BNB (BNB Chain) to it.
 5. Mining starts by itself. Before the opening time it waits with a countdown.
 
@@ -87,5 +87,5 @@ Fewer proofs per hour means less gas for the same expected reward. Set `proofsPe
 ```sh
 python -m venv .venv-build
 .venv-build/Scripts/pip install pyinstaller pyopencl numpy nvidia-ml-py "web3>=7,<8" eth-abi eth-account
-.venv-build/Scripts/python tools/build_miner.py --version 1.0.0
+.venv-build/Scripts/python tools/build_miner.py --version 1.0.2
 ```
