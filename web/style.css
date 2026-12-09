@@ -226,14 +226,40 @@ td a:not(.addr):not(.btn):hover { border-color: var(--accent); }
 .ms-why ul { list-style: none; margin: 0 0 20px; padding: 0; display: grid; gap: 8px; }
 .ms-why li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--bg-2); font-size: 13px; }
 .ms-why li span { font-family: var(--mono); color: var(--muted); }
-.mchart { padding: 16px 18px 12px; }
-.mchart svg { display: block; width: 100%; height: 170px; overflow: visible; }
+.mcards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.mcard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 18px 18px 16px; min-width: 0; }
+.mcard .k { font: 500 10.5px var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--faint); }
+.mcard .v { font: 500 26px/1.1 var(--mono); letter-spacing: -.035em; margin-top: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-feature-settings: "zero" 1, "tnum" 1; }
+.mcard .v .faint { font-size: .55em; letter-spacing: 0; margin-left: 6px; }
+.mcard .s { color: var(--muted); font-size: 12.5px; margin-top: 8px; display: flex; align-items: center; gap: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mgrid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 12px; margin-top: 12px; }
+.mstatus { display: grid; gap: 22px; }
+.rings { display: flex; gap: 14px; justify-content: space-around; }
+.ring { position: relative; width: 118px; aspect-ratio: 1; display: grid; place-items: center; text-align: center; }
+.ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ring circle { fill: none; stroke: var(--line-2); stroke-width: 5; }
+.ring.on circle { stroke: var(--accent); filter: drop-shadow(0 0 6px var(--accent-soft)); }
+.ring b { display: block; font: 600 34px/1 var(--mono); letter-spacing: -.04em; }
+.ring.on b { color: var(--accent); }
+.ring span { display: block; color: var(--muted); font-size: 12px; margin-top: 6px; }
+.mchart { --ch: 300px; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 10px; padding: 16px 18px 12px; }
+.mchart > .empty { grid-column: 1 / -1; }
+.mchart .ylab { display: flex; flex-direction: column; justify-content: space-between; font: 500 10.5px var(--mono); color: var(--faint); text-align: right; height: var(--ch); padding: 2px 0; }
+.mchart svg { display: block; width: 100%; height: var(--ch); overflow: visible; }
 .mchart .grid line { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .mchart .area { fill: url(#mfill); }
-.mchart .line { fill: none; stroke: var(--accent); stroke-width: 1.75; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.mchart .line { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .mchart .hit rect { fill: transparent; }
 .mchart .hit rect:hover { fill: var(--accent-soft); }
-.mchart .axis { display: flex; justify-content: space-between; font: 500 10.5px var(--mono); color: var(--faint); margin-top: 8px; letter-spacing: .04em; }
+.mchart .xlab { grid-column: 2; display: flex; justify-content: space-between; font: 500 10.5px var(--mono); color: var(--faint); margin-top: 8px; letter-spacing: .04em; }
+.mact { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.mact h2 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .02em; }
+.pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.pills a { padding: 6px 13px; border: 1px solid var(--line-2); border-radius: 8px; color: var(--muted); font-weight: 500; font-size: 13px; transition: color .15s, background .15s, border-color .15s; }
+.pills a:hover { color: var(--text); border-color: var(--faint); }
+.pills a.on { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+@media (max-width: 900px) { .mcards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mgrid { grid-template-columns: minmax(0, 1fr); } .mchart { --ch: 190px; } }
+@media (max-width: 420px) { .mcard .v { font-size: 21px; } .ring { width: 104px; } }
 .dl-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg-2); flex-wrap: wrap; }
 .dl-row > div { display: grid; gap: 4px; }
 .dl-row b { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }

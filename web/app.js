@@ -408,41 +408,46 @@
       <div class="mt">${panel("Proofs", proofTable(d.proofs))}</div>`;
   }
 
-  function minerChart(series) {
+  function minerChart(series, cfg) {
     if (!series.length) return `<div class="mchart"><div class="empty">The chart fills in once mining opens.</div></div>`;
     const W = 480, H = 150, n = series.length, max = Math.max(...series.map((p) => p.hashrate)) || 1;
-    const x = (i) => (n === 1 ? W / 2 : (i * W) / (n - 1)), y = (v) => H - 4 - (v / max) * (H - 16);
+    const x = (i) => (n === 1 ? W / 2 : (i * W) / (n - 1)), y = (v) => H - (v / max) * (H - 6);
     const line = series.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.hashrate).toFixed(1)}`).join("");
-    const grid = [0.25, 0.5, 0.75].map((f) => { const g = (H - 4 - f * (H - 16)).toFixed(1); return `<line x1="0" x2="${W}" y1="${g}" y2="${g}"/>`; }).join("");
+    const grid = [0.25, 0.5, 0.75, 1].map((f) => { const g = (H - f * (H - 6)).toFixed(1); return `<line x1="0" x2="${W}" y1="${g}" y2="${g}"/>`; }).join("");
     const hit = series.map((p, i) => `<rect x="${(x(i) - W / n / 2).toFixed(1)}" y="0" width="${(W / n).toFixed(1)}" height="${H}"><title>Epoch ${p.epoch}${p.partial ? " (in progress)" : ""}: ${hs(p.hashrate).replace(/<[^>]+>/g, "")}, ${p.proofs} proof${p.proofs === 1 ? "" : "s"}</title></rect>`).join("");
-    return `<div class="mchart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Hashrate by epoch">
-        <defs><linearGradient id="mfill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".28"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+    const plain = (v) => hs(v).replace(/<[^>]+>/g, "");
+    const t = (e) => new Date((cfg.genesis + e * cfg.epochLength) * 1000).toISOString().slice(11, 16);
+    const ticks = [0, Math.round((n - 1) / 3), Math.round((2 * (n - 1)) / 3), n - 1].filter((v, i, a) => a.indexOf(v) === i);
+    return `<div class="mchart"><div class="ylab"><span>${plain(max)}</span><span>${plain(max / 2)}</span><span>0</span></div>
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Hashrate by epoch">
+        <defs><linearGradient id="mfill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".3"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
         <g class="grid">${grid}</g><path class="area" d="${line}L${W},${H}L0,${H}Z"/><path class="line" d="${line}"/><g class="hit">${hit}</g></svg>
-      <div class="axis"><span>EPOCH ${series[0].epoch.toLocaleString("en-US")}</span><span>PEAK ${hs(max).replace(/<[^>]+>/g, "")}</span><span>NOW</span></div></div>`;
+      <div class="xlab">${ticks.map((i) => `<span>${i === n - 1 ? "now" : t(series[i].epoch)}</span>`).join("")}</div></div>`;
   }
+
+  const ring = (n, label, on) => `<div class="ring${on ? " on" : ""}"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52"/></svg><div><b>${n}</b><span>${label}</span></div></div>`;
 
   async function minerPage(a, tab = "rigs") {
     if (!E.isAddress(a)) throw new Error("Not an address");
     const m = await api(`miners/${a}`);
     const s = sym(), d = m.stats, me = isMe(m.address);
     const P = (v, dp = 2) => `${tok(v, dp)} <span class="faint">${s}</span>`;
-    const plain = (h) => h.replace(/<[^>]+>/g, "");
     const pct = (f) => `${(f * 100).toFixed(f && f < 0.001 ? 3 : 1)}%`;
-    const online = d.rigs.filter((r) => r.active).length;
-    const strip = `<section class="panel statline">
-      ${stat("Unclaimed", P(d.unclaimed), d.unclaimedEpochs ? `${d.unclaimedEpochs} epoch${d.unclaimedEpochs > 1 ? "s" : ""} ready${me ? ' · <a href="#/portfolio">claim</a>' : ""}` : "nothing waiting")}
-      ${stat("Hashrate · 1 h", hs(d.hashrate1h), `24 h average ${plain(hs(d.hashrate24h))}`)}
-      ${stat("Proofs · 24 h", d.proofs24h.toLocaleString("en-US"), `${pct(d.share24h)} of network work`)}
-      ${stat("Rigs online", `${online}<span class="faint">/ ${d.rigs.length}</span>`, d.lastProof ? `last proof ${ago(d.lastProof)} ago` : "no proofs yet")}</section>`;
+    const online = d.rigs.filter((r) => r.active).length, idle = d.rigs.length - online;
+    const card = (k, v, sub) => `<div class="mcard"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
+    const cards = `<div class="mcards">
+      ${card("Unclaimed", P(d.unclaimed), d.unclaimedEpochs ? `${d.unclaimedEpochs} epoch${d.unclaimedEpochs > 1 ? "s" : ""} ready${me ? ' · <a href="#/portfolio">claim</a>' : ""}` : "pending payout")}
+      ${card("Hashrate · 1 h", hs(d.hashrate1h), '<span class="dot live"></span> updates live')}
+      ${card("Proofs · 24 h", d.proofs24h.toLocaleString("en-US"), `${pct(d.share24h)} of network work`)}
+      ${card("Earnings · 24 h", P(d.estPerDay, 0), "at current share")}</div>`;
     const kv = (rows) => `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
-    const overview = kv([
-      ["Hashrate (1 h)", hs(d.hashrate1h)], ["Hashrate (24 h)", hs(d.hashrate24h)], ["Share of network", pct(d.share24h)],
-      ["This epoch (est.)", P(d.inProgress)], ["Est. per day", P(d.estPerDay, 0)], ["Unclaimed", P(d.unclaimed)],
-      ["Total claimed", P(d.claimedTotal)], ["Wallet balance", P(m.proofBalance)],
-      ...(m.lots ? [["Lots held", m.lots.held], ["Lot entitlement", P(m.lots.entitlement)]] : []),
-    ]);
+    const status = `<div class="panel-b mstatus">
+        <div class="rings">${ring(online, `active rig${online === 1 ? "" : "s"}`, online > 0)}${ring(idle, `idle rig${idle === 1 ? "" : "s"}`, false)}</div>
+        ${kv([["Last proof", d.lastProof ? `${ago(d.lastProof)} ago` : "—"], ["Hashrate (24 h)", hs(d.hashrate24h)], ["This epoch (est.)", P(d.inProgress)],
+              ["Total claimed", P(d.claimedTotal)], ["Wallet balance", P(m.proofBalance)],
+              ...(m.lots ? [["Lots held", m.lots.held], ["Lot entitlement", P(m.lots.entitlement)]] : [])])}</div>`;
     const base = `#/miner/${esc(m.address)}`;
-    const tabs = `<div class="tabs">${[["rigs", `Rigs <span class="faint">${d.rigs.length}</span>`], ["proofs", "Proofs"], ["payouts", "Payouts"], ["lots", "Lots"]].map(([k, l]) =>
+    const pills = `<div class="pills">${[["rigs", "Rigs"], ["proofs", "Proofs"], ["payouts", "Payouts"], ["lots", "Lots"]].map(([k, l]) =>
       `<a href="${base}${k === "rigs" ? "" : "/" + k}" class="${tab === k ? "on" : ""}">${l}</a>`).join("")}</div>`;
     let body;
     if (tab === "proofs") body = proofTable(m.proofs);
@@ -455,10 +460,10 @@
       [addr(r.address), hs(r.hashrate24h), r.proofs24h, r.proofs, when(r.lastProof), `<span class="tag${r.active ? " live" : ""}">${r.active ? '<span class="dot live"></span>online' : "idle"}</span>`]),
       "No rigs yet. Each gas wallet that submits proofs for this address shows up here.");
     return `${head(`<span class="mono" style="font-size:18px">${esc(m.address)}</span> ${copyBtn(m.address)}`, me ? '<a href="#/portfolio">Your address</a>' : "", "", "Miner")}
-      ${strip}
-      <div class="cols mt">${panel("Overview", `<div class="panel-b">${overview}</div>`)}
-      ${panel("Hashrate", minerChart(d.series), '<span class="faint mono" style="font-size:11px">LAST 24 EPOCHS · FROM VERIFIED PROOFS</span>')}</div>
-      <div class="mt">${tabs}${panel(null, body)}</div>`;
+      ${cards}
+      <div class="mgrid">${panel("Mining status", status)}
+      ${panel("Hashrate", minerChart(d.series, st.cfg), '<span class="faint mono" style="font-size:11px">LAST 24 EPOCHS · FROM VERIFIED PROOFS</span>')}</div>
+      <section class="mt"><div class="mact"><h2>Activity</h2>${pills}</div>${panel(null, body)}</section>`;
   }
 
   async function lotPage(id) {

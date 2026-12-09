@@ -240,11 +240,16 @@ def test_web_app_end_to_end(chain):
         # miner dashboard: stat strip, chart, rigs and every tab
         await b.goto(f"miner/{ALI}")
         await asyncio.sleep(0.3)
-        dash = await b.js("({rigs: document.querySelectorAll('main tbody tr').length, line: !!document.querySelector('.mchart path.line'), k: [...document.querySelectorAll('.statline .k')].map(e => e.innerText)})")
+        dash = await b.js("({rigs: document.querySelectorAll('main tbody tr').length, line: !!document.querySelector('.mchart path.line'), k: [...document.querySelectorAll('.mcard .k')].map(e => e.innerText)})")
         assert dash["rigs"] >= 1 and dash["line"] and dash["k"][0].lower() == "unclaimed", dash
-        if os.environ.get("PROOFMINT_SHOTS"):
-            shot = await b.call("Page.captureScreenshot", format="png", captureBeyondViewport=True)
-            Path(os.environ["PROOFMINT_SHOTS"]).write_bytes(base64.b64decode(shot["data"]))
+        if os.environ.get("PROOFMINT_SHOTS"):  # optional screenshots for design review
+            for w, h, mobile, name in ((1366, 900, False, "desktop"), (390, 844, True, "phone")):
+                await b.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=mobile)
+                await b.goto(f"miner/{ALI}")
+                await asyncio.sleep(0.5)
+                shot = await b.call("Page.captureScreenshot", format="png", captureBeyondViewport=True)
+                Path(os.environ["PROOFMINT_SHOTS"].replace(".png", f"-{name}.png")).write_bytes(base64.b64decode(shot["data"]))
+            await b.call("Emulation.clearDeviceMetricsOverride")
         for t in ("proofs", "payouts", "lots"):
             await b.goto(f"miner/{ALI}/{t}")
             await asyncio.sleep(0.3)
