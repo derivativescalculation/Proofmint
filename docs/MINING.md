@@ -1,6 +1,7 @@
 # Mining $PROOF
 
-Mining opens **2026-12-11 02:39:20 UTC** on BNB Smart Chain. ProofMining: `0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC`.
+Mining opens **2026-12-13 02:39:20 UTC** on BNB Smart Chain. ProofMining: `0x16D3Ff46e0F4E86D0f9Fe83565218173Fcb2D94C`, PROOF token: `0xeC9b781D0975A9c578E8409Aa22707fd8ae2a5F5`.
+Use miner **1.0.1 or later**: earlier releases target retired contracts.
 
 ProofMint is its own proof-of-work competition. You are not mining BNB, and BNB Chain's consensus is unchanged:
 your GPU mines Autolykos v2 solutions, and a contract on BNB Smart Chain verifies them and pays PROOF.

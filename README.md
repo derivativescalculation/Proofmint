@@ -10,7 +10,7 @@ GPU proof-of-work mining for **$PROOF**, verified and settled entirely on BNB Sm
 - Rewards can be taken as PROOF or as **mining lots**: transferable ERC-721 receipts, each fully backed by and redeemable once for a fixed amount of PROOF.
 - Every proof, challenge, claim, lot and mint can be re-derived by an **independent auditor** from public chain data.
 
-> **Status: deployed on BNB Smart Chain mainnet. Mining opens 2026-12-11 02:39:20 UTC.**
+> **Status: deployed on BNB Smart Chain mainnet. Mining opens 2026-12-13 02:39:20 UTC.**
 > Site: https://proofmint-web-production.up.railway.app. The contracts are immutable, have no admin keys,
 > and are source-verified on Sourcify. They have **not had an external security audit** (owner decision,
 > docs/DECISIONS.md D-018). Use at your own risk; see `LICENSE`.
@@ -18,20 +18,24 @@ GPU proof-of-work mining for **$PROOF**, verified and settled entirely on BNB Sm
 
 | Contract (BSC, chain 56) | Address |
 |---|---|
-| ProofMining | `0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC` |
-| ProofToken ($PROOF) | `0x4E189932E1415b6C6280a1071a11DB06604c8842` |
-| MiningLots (PMLOT) | `0xcC6A7156569f8B2dbf6F5f6e68E5c7C587704579` |
-| Treasury | `0x514318876d0aBe7f64C25Fc8F5d2aC682bcF1b25` |
-| ProofMarket | `0x7a74FEDd0E0eAb40C90Ce7430171021A425b7c39` |
-| LotMarket | `0x89B5d5B3186Bb3F1753E2d13c6fB3Ab0E82681d5` |
+| ProofMining | `0x16D3Ff46e0F4E86D0f9Fe83565218173Fcb2D94C` |
+| ProofToken ($PROOF) | `0xeC9b781D0975A9c578E8409Aa22707fd8ae2a5F5` |
+| MiningLots (PMLOT) | `0x342757Db70CA2538a0136a683c13d5b267384408` |
+| Treasury | `0xEF620044202e8d5Bf14e5B5B1814364BdC6d2199` |
+| ProofMarket | `0x736a402fAAB906cd1313Ce21D724781570BcbdE3` |
+| LotMarket | `0x1eefaBC488E27dF0B2C8293c767F73Fe63B0740C` |
 
-**Retired, do not use:** the first deployment (ProofMining `0x482601DC3B0f69837CEDDaE374ea68A6Bb56Dd24`, token
-`0x77aC458C5a0Ec8F7186f606c8bae7BE508aad7C9`) was replaced before mining opened, when the emission changed to
-participation tiers (D-020). It is immutable and cannot be switched off. Any "PROOF" from it is not the project's
-token. Record: [deployments/56-system-retired-v1.json](deployments/56-system-retired-v1.json).
+**Retired, do not use.** Two earlier deployments were replaced before mining opened. They are immutable and can't be
+switched off, so they still open at their own start times. Any "PROOF" from them is not the project's token.
 
-Deployment record: [deployments/56-system.json](deployments/56-system.json). Pre-launch rehearsal on a mainnet
-fork: [deployments/56-launch-rehearsal.json](deployments/56-launch-rehearsal.json).
+| Retired | ProofMining | Token | Why | Record |
+|---|---|---|---|---|
+| v1 | `0x482601DC3B0f69837CEDDaE374ea68A6Bb56Dd24` | `0x77aC458C5a0Ec8F7186f606c8bae7BE508aad7C9` | Emission changed to participation tiers (D-020) | [56-system-retired-v1.json](deployments/56-system-retired-v1.json) |
+| v2 | `0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC` | `0x4E189932E1415b6C6280a1071a11DB06604c8842` | Job header did not commit to the difficulty (D-022) | [56-system-retired-v2.json](deployments/56-system-retired-v2.json) |
+
+Deployment record: [deployments/56-system.json](deployments/56-system.json). Live verification (creation, wiring, every
+parameter, Sourcify exact match, the site's config): [deployments/56-live-verification.json](deployments/56-live-verification.json).
+Pre-launch rehearsal on a mainnet fork: [deployments/56-launch-rehearsal-v3.json](deployments/56-launch-rehearsal-v3.json).
 
 ## What is implemented
 
@@ -51,7 +55,8 @@ fork: [deployments/56-launch-rehearsal.json](deployments/56-launch-rehearsal.jso
 ## What has been tested, and what has not
 
 Tested:
-- Contracts: 116 Foundry tests (unit, fuzz, invariant, reentrancy), Slither, an internal security review.
+- Contracts: 119 Foundry tests (unit, fuzz, invariant, reentrancy, post-hoc difficulty and front-running regressions),
+  Slither, and an internal audit (AUDIT_REPORT_2026-12-09.md) whose critical finding was fixed before this deployment (D-022).
 - A full-system rehearsal on a fork of BSC mainnet with the exact launch configuration: deploy, GPU mining, claims,
   lots, both markets, indexer, API, web and the independent audit (`tools/launch_rehearsal.py`).
 - The web app in headless Chrome against a local chain, with every action checked on-chain: connect, claim, lots
@@ -63,7 +68,7 @@ Tested:
 
 Not yet tested:
 - Transactions from real wallet apps (MetaMask, Trust, OKX…) against the live contracts. Mining opens on
-  2026-12-11 and trading on 2026-12-18; until then there is no PROOF to claim, lot or trade.
+  2026-12-13 and trading on 2026-12-20; until then there is no PROOF to claim, lot or trade.
 - GPUs other than a GTX 1660 SUPER, rigs with two or more GPUs, and Linux.
 - An external security audit has not been done.
 
@@ -79,6 +84,8 @@ These are verified against the contracts by `contracts/test/LaunchParameters.t.s
 | Epoch reward | Grows with network hashrate (set when each epoch opens, from the previous epoch's verified work): 500 PROOF below 4.5 GH/s (about 1–100 GPUs), 2,000 from 4.5 GH/s (about 100–1,000), 20,000 from 45 GH/s (1,000+). No halving |
 | Mining lot | 10 PROOF (deployed) |
 | PoW table | Autolykos v2, N = 2^26 (2 GiB; GPUs with 4 GB+) |
+| Job format | v2: the header commits to chain, contract, epoch, challenge, beneficiary, tip and difficulty |
+| Market fees | 0.5% taker fee on both markets, to the Treasury contract; makers pay none ([docs/TRADING.md](docs/TRADING.md)) |
 
 ## Documentation
 
@@ -95,6 +102,7 @@ These are verified against the contracts by `contracts/test/LaunchParameters.t.s
 | [docs/DEPLOY_RAILWAY.md](docs/DEPLOY_RAILWAY.md) | Hosting the web app, API and indexer on Railway |
 | [docs/GO_LIVE.md](docs/GO_LIVE.md) | Go-live checklist |
 | [docs/MINING.md](docs/MINING.md) | How to mine: Windows download, Linux, rewards and gas |
+| [docs/TRADING.md](docs/TRADING.md) | The PROOF order book and the lot market: fees, escrow, approvals, risks |
 | [docs/RUNBOOK.md](docs/RUNBOOK.md) | Launch-day checks and incident runbook |
 
 ## Layout

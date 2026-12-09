@@ -39,9 +39,23 @@ def say(msg: str = "") -> None:
     print(msg, flush=True)
 
 
+def owns_console() -> bool:
+    """True when this process is alone in its console, i.e. Windows opened a window just for it (double-click).
+    Run from an existing terminal, the terminal stays open by itself and no pause is wanted."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        procs = (ctypes.c_uint * 4)()
+        return ctypes.windll.kernel32.GetConsoleProcessList(procs, 4) <= 1
+    except Exception:
+        return True
+
+
 def pause_if_frozen() -> None:
-    """The packaged miner runs in its own console window: keep it open so the last messages can be read."""
-    if getattr(sys, "frozen", False):
+    """The packaged miner, started by double-click, runs in its own console window: keep it open so the last
+    messages can be read."""
+    if getattr(sys, "frozen", False) and owns_console():
         try:
             input("\nPress Enter to close.")
         except (EOFError, KeyboardInterrupt, OSError, RuntimeError):

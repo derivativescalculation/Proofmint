@@ -13,15 +13,15 @@ Nothing in this repository has had an **external** security audit. The owner cho
 | Contract | Status | Tests | Public deployment |
 |---|---|---|---|
 | `lib/Autolykos2.sol` (on-chain PoW verifier) | Implemented | Ergo vector, 10 shared vectors, 201 random differential cases vs Python, verified on the BSC mainnet client | Used by the deployments below |
-| `ProofMining.sol` (epochs, challenge, verification, claims) | Implemented | 24 security tests (Q1–Q10), 12 unit tests, 6 invariants, 6 launch-parameter tests | **BSC mainnet** `0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC` (mining opens 2026-12-11 02:39 UTC). Earlier tPROOF test: `docs/MAINNET_TEST.md` |
-| `ProofToken.sol` (capped BEP-20) | Implemented | covered above | **BSC mainnet** `0x4E189932E1415b6C6280a1071a11DB06604c8842` |
-| `MiningLots.sol` (ERC-721 lots) | Implemented | 15 unit/fuzz tests, 4 invariants (backing, entitlement conservation, supply accounting, lot counters), lots end to end on anvil | **BSC mainnet** `0xcC6A7156569f8B2dbf6F5f6e68E5c7C587704579` |
-| `ProofMarket.sol` (PROOF order book) | Implemented | 10 unit/fuzz tests | **BSC mainnet** `0x7a74FEDd0E0eAb40C90Ce7430171021A425b7c39` (site opens trading 2026-12-18) |
-| `LotMarket.sol` (lot listings, any-lot bids) | Implemented | 8 unit/fuzz tests (+1 pool-payout-via-lots test in the same suite) | **BSC mainnet** `0x89B5d5B3186Bb3F1753E2d13c6fB3Ab0E82681d5` |
-| `Treasury.sol` (timelocked fee reserves) | Implemented | 2 tests | **BSC mainnet** `0x514318876d0aBe7f64C25Fc8F5d2aC682bcF1b25` |
+| `ProofMining.sol` (epochs, challenge, verification, claims) | Implemented | 24 security tests (Q1–Q10), 12 unit tests, 6 invariants, 6 launch-parameter tests | **BSC mainnet** `0x16D3Ff46e0F4E86D0f9Fe83565218173Fcb2D94C` (mining opens 2026-12-13 02:39 UTC). Earlier tPROOF test: `docs/MAINNET_TEST.md` |
+| `ProofToken.sol` (capped BEP-20) | Implemented | covered above | **BSC mainnet** `0xeC9b781D0975A9c578E8409Aa22707fd8ae2a5F5` |
+| `MiningLots.sol` (ERC-721 lots) | Implemented | 15 unit/fuzz tests, 4 invariants (backing, entitlement conservation, supply accounting, lot counters), lots end to end on anvil | **BSC mainnet** `0x342757Db70CA2538a0136a683c13d5b267384408` |
+| `ProofMarket.sol` (PROOF order book) | Implemented | 10 unit/fuzz tests | **BSC mainnet** `0x736a402fAAB906cd1313Ce21D724781570BcbdE3` (site opens trading 2026-12-20) |
+| `LotMarket.sol` (lot listings, any-lot bids) | Implemented | 8 unit/fuzz tests (+1 pool-payout-via-lots test in the same suite) | **BSC mainnet** `0x1eefaBC488E27dF0B2C8293c767F73Fe63B0740C` |
+| `Treasury.sol` (timelocked fee reserves) | Implemented | 2 tests | **BSC mainnet** `0xEF620044202e8d5Bf14e5B5B1814364BdC6d2199` |
 | `PoolPayout.sol` (non-custodial pool payouts) | Implemented | 2 tests, plus lots pull, plus pool end to end on anvil | Not deployed (no official pool, D-019) |
 
-Totals: 116 tests passing, 1 skipped, plus 1 opt-in FFI differential suite.
+Totals: 119 tests passing, 1 skipped, plus 1 opt-in FFI differential suite. Python: 169 tests plus the browser end-to-end test.
 
 Marketplace security: 7 invariants (ProofMarket escrow = open orders, token conservation, buy-escrow
 coverage; LotMarket escrowed lots = listings, bid escrow, conservation; Treasury reserve accounting) and 5

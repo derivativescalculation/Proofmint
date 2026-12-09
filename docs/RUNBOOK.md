@@ -4,7 +4,7 @@ The contracts are immutable and have no admin keys. No incident can be fixed by 
 always to observe, communicate, fix the off-chain parts (miner, site, indexer), and as a last resort migrate to
 a new deployment with a published announcement.
 
-## Launch day (mining opens 2026-12-11 02:39:20 UTC)
+## Launch day (mining opens 2026-12-13 02:39:20 UTC)
 
 | When | Action |
 |---|---|
@@ -14,7 +14,7 @@ a new deployment with a published announcement.
 | T+1 h 10 min | Epoch 0 settles. Confirm the first claims (auto-claim batches every 6 h, or claim on Portfolio), then test lot issue and redeem from a wallet |
 | T+1 day | `launch_watch.py --audit`: every proof, challenge, claim, fee and tier re-derived |
 | Daily, 2 weeks | `launch_watch.py --audit`; review `/api/anomalies` (work concentration, hashrate jumps) |
-| Market opening (2026-12-18 02:39 UTC) | Trade page switches from the countdown to the live market. Place and cancel a small order to confirm |
+| Market opening (2026-12-20 02:39 UTC) | Trade page switches from the countdown to the live market. Place and cancel a small order to confirm |
 
 ## Incidents
 
@@ -26,7 +26,7 @@ a new deployment with a published announcement.
 | Memory pre-flight refuses | Not enough free memory for the 2 GiB table | Close applications, enlarge the page file, or set `skipPreflight` (at the user's own risk) |
 | A miner bug (wrong results, crashes) | Off-chain software | Fix, rebuild with `tools/build_miner.py`, publish a new release with checksums. Contracts reject invalid proofs anyway |
 | Unexpected on-chain behaviour | Contract bug | Contracts cannot be changed. Stop recommending the affected action, announce publicly, and if needed prepare a migration (new deployment, snapshot of balances from the audit) |
-| Someone mines the retired contracts | Retired v1 deployment still opens 2026-12-10 16:46 UTC | Communicate: only `0xB641…16CC` / token `0x4E18…8842` are ProofMint |
+| Someone mines or trades the retired contracts | Retired v1 opens 2026-12-10 16:46 UTC and v2 opens 2026-12-11 02:39 UTC, both before v3 | Communicate: only `0x16D3…D94C` / token `0xeC9b…a5F5` are ProofMint; miner 1.0.0 targets v2, use 1.0.1 |
 | Gas wallet drained on a user's PC | Compromised machine | Only gas money is at risk; rewards go to the payout address. The user moves to a clean machine and creates a new gas wallet (delete `proofminer-gas-wallet.env`) |
 
 ## Contacts and access

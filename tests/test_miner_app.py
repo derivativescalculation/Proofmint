@@ -254,6 +254,7 @@ def test_entry_pauses_on_every_exit_when_frozen(monkeypatch, capsys, raise_, cod
     prompts = []
     monkeypatch.setattr(app, "main", fake_main)
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(app, "owns_console", lambda: True)  # started by double-click: Windows opened the window
     monkeypatch.setattr("builtins.input", lambda p="": prompts.append(p) or "")
     with pytest.raises(SystemExit) as exc:
         app.entry()
@@ -261,6 +262,15 @@ def test_entry_pauses_on_every_exit_when_frozen(monkeypatch, capsys, raise_, cod
     assert prompts and "Press Enter to close" in prompts[0]
     if shown:
         assert shown in capsys.readouterr().out
+
+
+def test_entry_does_not_pause_when_run_from_a_terminal(monkeypatch):
+    monkeypatch.setattr(app, "main", lambda: None)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(app, "owns_console", lambda: False)  # e.g. `ProofMint-Miner.exe --help` in PowerShell
+    monkeypatch.setattr("builtins.input", lambda p="": pytest.fail("must not pause in an existing terminal"))
+    with pytest.raises(SystemExit):
+        app.entry()
 
 
 def test_entry_does_not_pause_from_source(monkeypatch):

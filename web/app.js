@@ -261,18 +261,6 @@
       .concat(c.tiers.map((t) => `${tok(t.reward, 0)} from ${rate(t.hashrate)}`));
     return parts.join(", ");
   }
-  // Earlier deployments that are immutable and still callable, but are not ProofMint. Never list the live one.
-  const RETIRED = [
-    { name: "v1", mining: "0x482601DC3B0f69837CEDDaE374ea68A6Bb56Dd24", token: "0x77aC458C5a0Ec8F7186f606c8bae7BE508aad7C9" },
-    { name: "v2", mining: "0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC", token: "0x4E189932E1415b6C6280a1071a11DB06604c8842" },
-  ];
-  const retiredNote = () => {
-    const c = st.cfg, live = String(c.contracts.ProofMining).toLowerCase();
-    const old = RETIRED.filter((r) => r.mining.toLowerCase() !== live);
-    if (c.chainId !== 56 || !old.length) return "";
-    return `<div class="notice"><b>The only ${sym()} token is <span class="mono">${esc(short(c.contracts.ProofToken))}</span></b>
-      <span>Earlier deployments (${old.map((r) => `token <span class="mono">${esc(short(r.token))}</span>`).join(", ")}) are retired. They still exist on-chain, but anything mined or traded there is not ${sym()}.</span></div>`;
-  };
   const CHECK = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12.5 10 17 19 7"/></svg>';
   const clockHtml = (until) => {
     const units = until - chainNow() >= 86400 ? [["d", "days"], ["h", "hrs"], ["m", "min"], ["s", "sec"]] : [["h", "hrs"], ["m", "min"], ["s", "sec"]];
@@ -338,7 +326,6 @@
           ${verified ? `<a href="${verified}" target="_blank" rel="noopener">${CHECK}Source verified</a>` : ""}
           <span>${CHECK}Immutable, no admin keys</span>
           <a href="https://github.com/derivativescalculation/Proofmint" target="_blank" rel="noopener">${CHECK}Open source</a>
-          <a class="caution" href="#/risks">Not externally audited</a>
         </div>
       </div>
       <div class="epoch-card">
@@ -357,7 +344,6 @@
           : `Every ${dur(L)}, ${tok(n.currentEpochReward || c.initialEpochReward, 0)} ${s} is shared by all miners by verified work. It halves every ${Number(c.halvingInterval).toLocaleString("en-US")} epochs.`}${c.miningFeeBps ? ` Miners receive ${100 - c.miningFeeBps / 100}%; ${c.miningFeeBps / 100}% is minted to the project's fee wallet.` : ""}</p>
       </div>
     </section>
-    ${retiredNote()}
     <section class="ribbon">
       ${stat("Network hashrate", hs(n.hashrateEstimate24), "24-epoch average")}
       ${stat("Proofs inscribed", compact(n.proofCount), "verified by the contract")}
@@ -867,13 +853,13 @@
   // ------------------------------------------------------------------------------------------- mine
   const TUTORIAL = null; // { src: "media/tutorial.mp4", poster: "media/tutorial-poster.jpg", caption: "…" } once published
   const REL = {
-    version: "1.0.0", size: "32.7 MB",
-    zip: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.0/ProofMint-Miner-1.0.0-windows-x64.zip",
-    sums: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.0/SHA256SUMS.txt",
-    page: "https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.0",
+    version: "1.0.1", size: "32.8 MB",
+    zip: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.1/ProofMint-Miner-1.0.1-windows-x64.zip",
+    sums: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.1/SHA256SUMS.txt",
+    page: "https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.1",
     repo: "https://github.com/derivativescalculation/Proofmint",
     guide: "https://github.com/derivativescalculation/Proofmint/blob/main/docs/MINING.md",
-    sha256: "d0fce52640b05b73ddc140f7650ad996cf3e6528a4b2ca105f624a79c6678e07",
+    sha256: "e17e0a22285a3ecb3eaa0c956cc61b2f422a4b25fdec4538615fb7b363f79b56",
   };
   const FAQ = (c) => [
     ["When does mining start?", `${new Date(c.genesis * 1000).toUTCString().replace("GMT", "UTC")}. Start the miner any time before; it waits and begins by itself.`],
@@ -1059,7 +1045,7 @@ python -m proofminer.app         <span class="c"># same setup as the Windows app
         $("#profit").innerHTML = `<div class="est-hero"><span>No network data yet</span>
             <b style="font-size:18px">Your share = your hashrate ÷ network hashrate</b></div>
           ${ex.network_hashrate ? `<div><span>Example: network at ${hs(ex.network_hashrate).replace(/<[^>]+>/g, "")}</span><b>${Number(ex.proof_per_day || 0).toLocaleString("en-US", { maximumFractionDigits: 1 })} ${sym()} / day</b></div>
-          <div><span>Your share in that example</span><b>${(Number(ex.share || 0) * 100).toFixed(2)}%</b></div>` : ""}
+          <div><span>Your share in that example</span><b>${(Number(ex.share_of_network || 0) * 100).toFixed(2)}%</b></div>` : ""}
           <div><span>Gas for proofs / day</span><b>${usd(p.gas_usd_per_day)}</b></div>${caveat}`;
         return "stay";
       }
