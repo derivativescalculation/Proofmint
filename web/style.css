@@ -524,3 +524,4 @@ details.more-info summary:hover { color: var(--text); }
   .foot { padding: 24px 16px 32px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+.gas-addr { font-size: 12px; word-break: break-all; }

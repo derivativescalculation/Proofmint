@@ -32,3 +32,11 @@ def target(difficulty: int) -> int:
 def check(header: bytes, nonce: int, epoch: int, table_size: int, difficulty: int) -> tuple[bool, int]:
     h = autolykos2.hit(header, nonce.to_bytes(8, "big"), epoch, table_size)
     return h < target(difficulty), h
+
+
+def rig_registration_message(chain_id: int, contract: str, payout: str, gas: str, ts: int) -> str:
+    """Text a miner's gas wallet signs (personal_sign) to link itself to a payout address on the website.
+    It moves nothing and costs nothing; it only lets the site list the gas wallet before its first proof."""
+    return (f"ProofMint gas wallet\nchain: {chain_id}\ncontract: {to_checksum_address(contract)}\n"
+            f"payout: {to_checksum_address(payout)}\ngas wallet: {to_checksum_address(gas)}\ntime: {int(ts)}")
+

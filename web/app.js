@@ -833,16 +833,26 @@
         <a class="btn sm ghost" href="#/miner/${esc(a)}">Live dashboard</a></div>`)}</div>`;
     }
     const rigs = m.stats?.rigs || [];
+    const gasKey = `pm.gas.${a.toLowerCase()}`;
+    let mine = [];
+    try { mine = JSON.parse(localStorage.getItem(gasKey) || "[]").filter((x) => E.isAddress(x)); } catch { mine = []; }
+    const extra = (await Promise.all(mine.filter((x) => !rigs.some((r) => r.address.toLowerCase() === x.toLowerCase()))
+      .map((x) => api(`balance/${x}`).then((b) => ({ ...b, manual: true })).catch(() => null)))).filter(Boolean);
     const LOW = 15;  // proofs of gas left before we warn
-    h += `<div class="mt">${panel("Gas wallets", rigs.length
-      ? table(["Miner gas wallet", ">BNB", ">≈ Proofs left", "Status", ""], rigs.map((r) => {
-          const low = r.proofsLeft != null && r.proofsLeft < LOW;
-          return [explorerBase() ? `<a class="addr" href="${explorerBase()}/address/${esc(r.address)}" target="_blank" rel="noopener" title="${esc(r.address)}">${esc(short(r.address))}</a>` : esc(short(r.address)),
-            bnb(r.bnbBalance), r.proofsLeft == null ? "—" : `${Number(r.proofsLeft).toLocaleString("en-US")}`,
-            low ? '<span class="tag warn">Low gas</span>' : `<span class="tag${r.active ? " live" : ""}">${r.active ? '<span class="dot live"></span>mining' : "idle"}</span>`,
-            `<form data-form="refill" data-to="${esc(r.address)}" class="inline" style="justify-content:flex-end;gap:6px"><div class="input" style="width:92px;height:30px"><input name="amount" inputmode="decimal" value="0.005" aria-label="BNB to send"></div><button class="btn xs${low ? " primary" : ""}">Refill</button></form>`];
-        }))
-      : `<div class="empty">Your miner's gas wallet appears here after its first proof. The miner window shows it as "Gas wallet". Send it about 0.005 BNB to start.</div>`,
+    const gasRows = [...rigs, ...extra].map((r) => {
+      const empty = r.bnbBalance != null && BigInt(r.bnbBalance) === 0n;
+      const low = !empty && r.proofsLeft != null && r.proofsLeft < LOW;
+      const status = empty ? '<span class="tag bad">Needs BNB</span>' : low ? '<span class="tag warn">Low gas</span>'
+        : r.active ? '<span class="tag live"><span class="dot live"></span>mining</span>'
+        : r.registered && !r.proofs ? '<span class="tag">starting</span>' : r.manual ? '<span class="tag">added by you</span>' : '<span class="tag">idle</span>';
+      return [`<span class="mono gas-addr">${esc(r.address)}</span> ${copyBtn(r.address)}${explorerBase() ? ` <a class="icon-btn" href="${explorerBase()}/address/${esc(r.address)}" target="_blank" rel="noopener" title="View on explorer">${ICON.ext}</a>` : ""}`,
+        bnb(r.bnbBalance), r.proofsLeft == null ? "—" : Number(r.proofsLeft).toLocaleString("en-US"), status,
+        `<div class="inline" style="justify-content:flex-end;gap:6px"><form data-form="refill" data-to="${esc(r.address)}" class="inline" style="gap:6px"><div class="input" style="width:88px;height:30px"><input name="amount" inputmode="decimal" value="0.005" aria-label="BNB to send"></div><button class="btn xs${empty || low ? " primary" : ""}">Refill</button></form>${r.manual ? `<button class="btn xs ghost" data-act="gasRemove" data-to="${esc(r.address)}" title="Stop tracking">✕</button>` : ""}</div>`];
+    });
+    h += `<div class="mt">${panel("Gas wallets", `${gasRows.length
+        ? table(["Miner gas wallet", ">BNB", ">≈ Proofs left", "Status", ""], gasRows)
+        : `<div class="empty">No gas wallet yet. Start the miner (1.0.5 or later links its gas wallet here automatically), or add it below.</div>`}
+      <form data-form="gasAdd" class="inline panel-b" style="border-top:1px solid var(--line-soft)"><div class="input" style="flex:1;min-width:220px;height:34px"><input name="addr" placeholder="Track a gas wallet: 0x… (shown in the miner window)" spellcheck="false" autocomplete="off" aria-label="Gas wallet address"></div><button class="btn">Add</button></form>`,
       '<span class="more">Pays network fees for proofs and claims · rewards never go there</span>')}</div>`;
     if (hasLots) {
       const L = BigInt(st.cfg.lotSize);
@@ -876,13 +886,13 @@
   // ------------------------------------------------------------------------------------------- mine
   const TUTORIAL = { src: "media/tutorial.mp4", poster: "media/tutorial-poster.jpg", caption: "Download, payout address, gas wallet, mining and automatic claims · 1 min" };
   const REL = {
-    version: "1.0.4", size: "32.8 MB",
-    zip: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.4/ProofMint-Miner-1.0.4-windows-x64.zip",
-    sums: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.4/SHA256SUMS.txt",
-    page: "https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.4",
+    version: "1.0.5", size: "32.8 MB",
+    zip: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.5/ProofMint-Miner-1.0.5-windows-x64.zip",
+    sums: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.5/SHA256SUMS.txt",
+    page: "https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.5",
     repo: "https://github.com/derivativescalculation/Proofmint",
     guide: "https://github.com/derivativescalculation/Proofmint/blob/main/docs/MINING.md",
-    sha256: "13bf88a6614c1fa17a6d768d2ebb2339dbd8432a6d21fc668ba6ed34ecbf2710",
+    sha256: "811b46661761feba3b20ab2bd74c95e61839f81c641fba8a5e799bbf6e7cac31",
   };
   const FAQ = (c) => [
     ["When does mining start?", `${new Date(c.genesis * 1000).toUTCString().replace("GMT", "UTC")}. Start the miner any time before; it waits and begins by itself.`],
@@ -971,6 +981,14 @@ python -m proofminer.app         <span class="c"># same setup as the Windows app
   // ------------------------------------------------------------------------------------------- actions
   const actions = {
     connect,
+    gasRemove(el) {
+      const key = `pm.gas.${st.account.toLowerCase()}`;
+      try {
+        localStorage.setItem(key, JSON.stringify(JSON.parse(localStorage.getItem(key) || "[]").filter((y) => y.toLowerCase() !== el.dataset.to.toLowerCase())));
+      } catch { /* nothing saved */ }
+      render();
+      return "stay";
+    },
     async claim(el) { await send("Claim", () => C("ProofMining", "mining").claimMany(el.dataset.epochs.split(",").map(BigInt), st.account)); },
     async redeem(el) { await send(`Redeem lot #${el.dataset.id}`, () => C("MiningLots", "lots").redeem(BigInt(el.dataset.id))); },
     sendOpen(el) { st.sendLot = Number(el.dataset.id); render(); return "stay"; },
@@ -1029,6 +1047,19 @@ python -m proofminer.app         <span class="c"># same setup as the Windows app
       }
     },
     async issue(f) { await send("Issue lots", () => C("MiningLots", "lots").issueLots(BigInt(f.n.value || "1"))); },
+    gasAdd(f) {
+      const x = f.addr.value.trim();
+      if (!E.isAddress(x)) throw new Error("Enter a valid 0x address");
+      if (st.account && x.toLowerCase() === st.account.toLowerCase()) throw new Error("That's your payout wallet, not a gas wallet");
+      const key = `pm.gas.${st.account.toLowerCase()}`;
+      try {
+        const list = JSON.parse(localStorage.getItem(key) || "[]");
+        if (!list.some((y) => y.toLowerCase() === x.toLowerCase())) list.push(E.getAddress(x));
+        localStorage.setItem(key, JSON.stringify(list.slice(-20)));
+      } catch { throw new Error("This browser blocks saving; the address can't be remembered"); }
+      render();
+      return "stay";
+    },
     async refill(f) {
       const to = f.dataset.to;
       const value = parse(f.amount.value);

@@ -491,3 +491,45 @@ def test_miner_endpoint_reports_bnb_balances_of_wallet_and_gas_wallets(env):
     assert rigs and all(r["bnbBalance"] == str(w3.eth.get_balance(r["address"])) for r in rigs)
     assert all(isinstance(r["proofsLeft"], int) and r["proofsLeft"] >= 0 for r in rigs)
 
+
+def _post(env, path, body):
+    import urllib.error
+    req = urllib.request.Request(env["base"] + path, data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def test_miner_registers_its_gas_wallet_before_any_proof(env):
+    import time as _t
+    from eth_account import Account
+    from eth_account.messages import encode_defunct
+    sys.path.insert(0, str(ROOT / "miner"))
+    from proofminer import app as miner_app
+    from reference.protocol import rig_registration_message
+    cfg = get(env, "/api/config")
+    gas = Account.create()
+    payout = Account.create().address  # a wallet with no proofs at all
+    # the miner's own code path, against this API
+    ok = miner_app.register_rig(env["base"], cfg["chainId"], cfg["contracts"]["ProofMining"], payout, gas.key.hex())
+    assert ok, getattr(miner_app.register_rig, "last_error", None)
+    rigs = get(env, f"/api/miners/{payout}")["stats"]["rigs"]
+    assert [r["address"] for r in rigs] == [gas.address] and rigs[0]["registered"] and rigs[0]["proofs"] == 0
+    assert rigs[0]["bnbBalance"] == "0" and rigs[0]["proofsLeft"] == 0
+    # a signature from a different key, a stale timestamp, or gas == payout are refused
+    now = int(_t.time())
+    msg = rig_registration_message(cfg["chainId"], cfg["contracts"]["ProofMining"], payout, gas.address, now)
+    forged = Account.create().sign_message(encode_defunct(text=msg)).signature.hex()
+    st, out = _post(env, "/api/rigs", {"payout": payout, "gas": gas.address, "time": now, "signature": "0x" + forged.removeprefix("0x")})
+    assert st == 400 and out == {"error": "bad request"}
+    old = now - 3600
+    sig = gas.sign_message(encode_defunct(text=rig_registration_message(cfg["chainId"], cfg["contracts"]["ProofMining"], payout, gas.address, old))).signature.hex()
+    st, _ = _post(env, "/api/rigs", {"payout": payout, "gas": gas.address, "time": old, "signature": "0x" + sig.removeprefix("0x")})
+    assert st == 400
+    # balance of any address, for wallets added by hand on the Portfolio page
+    b = get(env, f"/api/balance/{env['alice']}")
+    assert b["bnbBalance"] == str(env["w3"].eth.get_balance(env["alice"])) and isinstance(b["proofsLeft"], int)
+

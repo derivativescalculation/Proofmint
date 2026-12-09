@@ -453,11 +453,72 @@ class Api:
         # BNB balances: the wallet itself, and each rig's gas wallet with roughly how many proofs it can still pay for
         submit_cost = SUBMIT_GAS_ESTIMATE * self.cached("gasPriceWei", 30, lambda: self.w3.eth.gas_price)
         out["bnbBalance"] = self._balance(addr)
-        for rig in out["stats"]["rigs"][:MAX_RIG_BALANCES]:
+        rigs = out["stats"]["rigs"]
+        seen = {r["address"].lower() for r in rigs}
+        for gas, last_seen in self.registered_rigs(addr):  # registered by the miner, maybe before any proof
+            if gas.lower() in seen:
+                next(r for r in rigs if r["address"].lower() == gas.lower())["registered"] = True
+            else:
+                rigs.append({"address": gas, "proofs": 0, "proofs24h": 0, "work24h": "0", "hashrate24h": 0.0,
+                             "lastProof": None, "active": False, "registered": True, "registeredAt": last_seen})
+        for rig in rigs[:MAX_RIG_BALANCES]:
             bal = self._balance(rig["address"])
             rig["bnbBalance"] = bal
             rig["proofsLeft"] = int(bal) // submit_cost if bal is not None and submit_cost else None
         return out
+
+    # -- gas wallets registered by miners (signed by the gas wallet; stored next to the index database) --------
+    def _rigs_db(self):
+        db = sqlite3.connect(str(Path(self.db_path).with_name("rigs.db")), timeout=10)
+        db.execute("CREATE TABLE IF NOT EXISTS rigs (payout TEXT, gas TEXT, first_seen INTEGER, last_seen INTEGER, "
+                   "PRIMARY KEY (payout, gas))")
+        return db
+
+    def register_rig(self, body: dict) -> dict:
+        from eth_account import Account
+        from eth_account.messages import encode_defunct
+        from reference.protocol import rig_registration_message
+        payout, gas = parse_addr(body.get("payout")), parse_addr(body.get("gas"))
+        ts, sig = parse_int(body.get("time"), 0, 2**40), body.get("signature")
+        if payout == gas or not isinstance(sig, str) or len(sig) > 200 or abs(time.time() - ts) > 900:
+            raise BadRequest
+        msg = rig_registration_message(self.cfg["chainId"], self.cfg["contracts"]["ProofMining"], payout, gas, ts)
+        try:
+            signer = Account.recover_message(encode_defunct(text=msg), signature=sig)
+        except Exception:
+            raise BadRequest from None
+        if signer != gas:
+            raise BadRequest
+        now = int(time.time())
+        db = self._rigs_db()
+        try:
+            with db:
+                db.execute("INSERT INTO rigs VALUES (?,?,?,?) ON CONFLICT(payout, gas) DO UPDATE SET last_seen=excluded.last_seen",
+                           (payout, gas, now, now))
+                db.execute("DELETE FROM rigs WHERE payout=? AND gas NOT IN (SELECT gas FROM rigs WHERE payout=? "
+                           "ORDER BY last_seen DESC LIMIT ?)", (payout, payout, MAX_RIG_BALANCES))
+        finally:
+            db.close()
+        return {"ok": True, "payout": payout, "gas": gas}
+
+    def registered_rigs(self, payout: str) -> list[tuple[str, int]]:
+        try:
+            db = self._rigs_db()
+            try:
+                return db.execute("SELECT gas, last_seen FROM rigs WHERE payout=? ORDER BY last_seen DESC", (payout,)).fetchall()
+            finally:
+                db.close()
+        except Exception:
+            return []
+
+    def balance(self, addr: str) -> dict:
+        addr = parse_addr(addr)
+
+        def load():
+            bal = self._balance(addr)
+            cost = SUBMIT_GAS_ESTIMATE * self.cached("gasPriceWei", 30, lambda: self.w3.eth.gas_price)
+            return {"address": addr, "bnbBalance": bal, "proofsLeft": int(bal) // cost if bal is not None and cost else None}
+        return self.cached(f"balance:{addr}", 10, load)
 
     def _balance(self, addr: str) -> str | None:
         try:
@@ -697,6 +758,7 @@ class RateLimiter:
 def make_handler(api: Api, assistant, assist_per_minute: int | None = None, assist_per_day: int | None = None):
     limiter = RateLimiter(assist_per_minute or int(os.environ.get("PROOFMINT_ASSIST_PER_MINUTE", "10")),
                           assist_per_day or int(os.environ.get("PROOFMINT_ASSIST_PER_DAY", "2000")))
+    rig_limiter = RateLimiter(20, 50_000)  # miner registrations: one per miner start
     security = (("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"),
                 ("Referrer-Policy", "strict-origin-when-cross-origin"),
                 ("Content-Security-Policy", getattr(api, "csp", None) or csp_header(0)))
@@ -812,6 +874,8 @@ def make_handler(api: Api, assistant, assist_per_minute: int | None = None, assi
                     return self._json(api.lot(parts[2]))
                 if route == "lots" and api.lots and "owner" in q:
                     return self._json(api.lots_owned(q["owner"][0]))
+                if route == "balance" and len(parts) == 3:
+                    return self._json(api.balance(parts[2]))
                 if route == "claimable" and len(parts) == 3:
                     return self._json(api.claimable(parts[2]))
                 if route == "market":
@@ -835,7 +899,8 @@ def make_handler(api: Api, assistant, assist_per_minute: int | None = None, assi
                 self._head_only = False
 
         def do_POST(self):
-            if urlparse(self.path).path != "/api/assist":
+            path = urlparse(self.path).path
+            if path not in ("/api/assist", "/api/rigs"):
                 return self._json({"error": "not found"}, 404, cors=False)
             try:
                 raw = self.headers.get("Content-Length")
@@ -851,7 +916,7 @@ def make_handler(api: Api, assistant, assist_per_minute: int | None = None, assi
                     host = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").lower()
                     if urlparse(origin).netloc.lower() != host:
                         return self._json({"error": "forbidden"}, 403, cors=False)
-                if not limiter.allow(self._client()):
+                if not (rig_limiter if path == "/api/rigs" else limiter).allow(self._client()):
                     return self._json({"error": "rate limited"}, 429, cors=False, extra=(("Retry-After", "60"),))
                 try:
                     body = json.loads(data or b"{}")
@@ -859,6 +924,8 @@ def make_handler(api: Api, assistant, assist_per_minute: int | None = None, assi
                     raise BadRequest from None
                 if not isinstance(body, dict):
                     raise BadRequest
+                if path == "/api/rigs":
+                    return self._json(api.register_rig(body), cors=False)
                 return self._json(assistant(body, api), cors=False)
             except CLIENT_GONE:
                 return None

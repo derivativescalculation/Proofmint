@@ -219,19 +219,22 @@ def main() -> None:
     say(f"Payout address : {cfg['payout']}")
     say(f"Gas wallet     : {gas_addr}  (file: {key_path.name})")
     say(GAS_WALLET_PER_PC)
+    site = LAUNCH["site"].rstrip("/")
+    linked = register_rig(site, _retry(f"reach {mask_url(rpc)}", lambda: w3.eth.chain_id), contract, cfg["payout"], key)
+    say(f"\nYour dashboard : {site}/#/miner/{cfg['payout']}")
+    say(f"Connect wallet : on {site}/#/portfolio connect your payout wallet {cfg['payout']}")
+    say("                 (rewards, claims, lots, and this miner's gas wallet with its balance and a Refill button)"
+        + ("" if linked else "\n                 This gas wallet shows there after its first proof (the site could not be reached now)."))
     while True:
         bal = _retry(f"reach {mask_url(rpc)}", lambda: w3.from_wei(w3.eth.get_balance(gas_addr), "ether"))
         if bal >= MIN_GAS_BNB:
             break
-        say(f"\nThe gas wallet has {bal} BNB. Send about {SUGGESTED_BNB} BNB (BNB Chain) to:\n\n    {gas_addr}\n")
+        say(f"\nThe gas wallet has {bal} BNB. Send about {SUGGESTED_BNB} BNB (BNB Chain) to:\n\n    {gas_addr}\n\n"
+            f"or press Refill next to it on the Portfolio page.")
         say("Each proof costs about 0.00006 BNB and each claim about 0.00002 BNB. Waiting for the deposit (Ctrl+C to quit)...")
         while _retry(f"reach {mask_url(rpc)}", lambda: w3.from_wei(w3.eth.get_balance(gas_addr), "ether")) < MIN_GAS_BNB:
             time.sleep(15)
     say(f"Gas balance    : {_retry(f'reach {mask_url(rpc)}', lambda: w3.from_wei(w3.eth.get_balance(gas_addr), 'ether'))} BNB\n")
-    site = LAUNCH["site"].rstrip("/")
-    say(f"Your dashboard : {site}/#/miner/{cfg['payout']}")
-    say(f"Connect wallet : on {site}/#/portfolio connect your payout wallet {cfg['payout']}")
-    say("                 (see rewards, claim, withdraw, issue lots and refill this miner's gas wallet)\n")
     os.environ[KEY_NAME] = key
     del key
     sys.argv = ["proofminer", "--backend", cfg.get("backend", "auto"), "mine", "--rpc", rpc, "--contract", contract,
@@ -244,6 +247,28 @@ def main() -> None:
     if cfg.get("skipPreflight"):  # advanced: mine even if the memory pre-flight is too cautious for this system
         sys.argv.insert(3, "--skip-preflight")
     cli()
+
+
+def register_rig(site: str, chain_id: int, contract: str, payout: str, key: str) -> bool:
+    """Links this miner's gas wallet to the payout address on the website, so Portfolio lists it (with balance and
+    Refill) before the first proof. The gas wallet signs a text message: nothing is sent on-chain, nothing is paid,
+    and the key never leaves this PC. Best effort: mining never depends on it."""
+    import urllib.request
+    from eth_account import Account
+    from eth_account.messages import encode_defunct
+    from reference.protocol import rig_registration_message
+    try:
+        acct = Account.from_key(key)
+        ts = int(time.time())
+        sig = acct.sign_message(encode_defunct(text=rig_registration_message(chain_id, contract, payout, acct.address, ts))).signature
+        body = json.dumps({"payout": payout, "gas": acct.address, "time": ts, "signature": "0x" + bytes(sig).hex().removeprefix("0x")}).encode()
+        req = urllib.request.Request(f"{site}/api/rigs", data=body, method="POST",
+                                     headers={"Content-Type": "application/json", "User-Agent": "ProofMint-Miner"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status == 200
+    except Exception as exc:
+        register_rig.last_error = f"{type(exc).__name__}: {exc}"
+        return False
 
 
 def entry() -> None:

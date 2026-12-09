@@ -273,6 +273,16 @@ def test_web_app_end_to_end(chain):
         before = c["w3"].eth.get_balance(rig)
         t = await b.act("[data-form=refill] button", "document.querySelector('[data-form=refill] [name=amount]').value = '0.001'")
         assert "confirmed" in t and c["w3"].eth.get_balance(rig) - before == 10**15, t
+        # track a gas wallet by hand (e.g. an older miner): it shows with its full address and balance, then can be removed
+        extra = "0x000000000000000000000000000000000000bEEF"
+        await b.goto("portfolio")
+        await b.js(f"document.querySelector('[data-form=gasAdd] [name=addr]').value = '{extra}'; document.querySelector('[data-form=gasAdd] button').click()")
+        await b.wait(f"document.querySelector('main').innerText.includes('{extra}')", timeout=15)
+        removable = await b.js("[...document.querySelectorAll('[data-act=gasRemove]')].map(e => e.dataset.to)")
+        assert extra in removable, removable  # tracked, with a remove button
+        assert "needs bnb" in (await b.js("document.querySelector('main').innerText")).lower()  # 0 BNB: flagged so it gets refilled
+        await b.js("document.querySelector('[data-act=gasRemove]').click()")
+        await b.wait(f"!document.querySelector('main').innerText.includes('{extra}')", timeout=15)
         await b.goto("portfolio")
         prog = lots.progress(BOBA).call()
         t = await b.act("[data-form=issue] button", "document.querySelector('[data-form=issue] [name=n]').value = '3'")
