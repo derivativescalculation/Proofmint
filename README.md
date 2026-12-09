@@ -11,7 +11,7 @@ GPU proof-of-work mining for **$PROOF**, verified and settled entirely on BNB Sm
 - Every proof, challenge, claim, lot and mint can be re-derived by an **independent auditor** from public chain data.
 
 > **Status: live on BNB Smart Chain mainnet. Mining opened 2026-12-09 08:30:00 UTC.**
-> Site: https://proofmint.io. The contracts are immutable, have no admin keys,
+> Site: https://proofmint.io · X: [@Proofmintio](https://x.com/Proofmintio). The contracts are immutable, have no admin keys,
 > and are source-verified on Sourcify. They have **not had an external security audit** (owner decision,
 > docs/DECISIONS.md D-018). Use at your own risk; see `LICENSE`.
 > Status per component: [docs/STATUS.md](docs/STATUS.md).

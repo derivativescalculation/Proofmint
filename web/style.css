@@ -55,6 +55,8 @@ nav a:hover { color: var(--text); }
 nav a.on { color: var(--text); }
 nav a.on::after { content: ""; position: absolute; left: 11px; right: 11px; bottom: -11px; height: 1.5px; background: var(--text); border-radius: 1px; }
 .bar-right { display: flex; align-items: center; gap: 10px; }
+.xlink { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--muted); border: 1px solid var(--line-2); transition: color .15s, border-color .15s; }
+.xlink:hover { color: var(--text); border-color: var(--accent); }
 .chip { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font: 500 12px var(--mono); white-space: nowrap; }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); display: inline-block; flex: none; }
 .dot.off { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 18%, transparent); }
