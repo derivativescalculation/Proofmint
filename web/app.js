@@ -859,7 +859,7 @@
     page: "https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.1",
     repo: "https://github.com/derivativescalculation/Proofmint",
     guide: "https://github.com/derivativescalculation/Proofmint/blob/main/docs/MINING.md",
-    sha256: "e17e0a22285a3ecb3eaa0c956cc61b2f422a4b25fdec4538615fb7b363f79b56",
+    sha256: "f2ec156e21737ea0610b982d01fb624509a8b5cee03cbda278dd9dd2bdb83662",
   };
   const FAQ = (c) => [
     ["When does mining start?", `${new Date(c.genesis * 1000).toUTCString().replace("GMT", "UTC")}. Start the miner any time before; it waits and begins by itself.`],

@@ -2,7 +2,7 @@
   "chainId": 56,
   "network": "BNB Smart Chain",
   "rpc": "https://bsc-dataseed.bnbchain.org",
-  "contract": "0x16D3Ff46e0F4E86D0f9Fe83565218173Fcb2D94C",
+  "contract": "0x74eC26c1f524AbB1b0CAa635d86ba8D100F48961",
   "site": "https://proofmint-web-production.up.railway.app",
   "explorer": "https://bscscan.com"
 }

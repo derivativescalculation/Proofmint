@@ -155,6 +155,16 @@ not include the difficulty, which the contract credits as work:
 - Autolykos v2, the GPU kernels, the emission tiers, the fee, the cap and the lot size are unchanged.
 - The v2 deployment (ProofMining `0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC`, token `0x4E189932E1415b6C6280a1071a11DB06604c8842`)
   is retired. Like v1, it is immutable and still opens at its own start time, so it is announced as not ProofMint.
-- New mining start: 2026-12-13 02:39:20 UTC. The website market gate stays at 7 days after that (D-021).
+- New mining start: 2026-12-13 02:39:20 UTC (superseded by D-023: 2026-12-09 08:30:00 UTC). The website market gate stays at 7 days after mining starts (D-021).
 - The miner release moves to 1.0.1, which speaks only the v2 job format.
+
+## D-023 · Mining starts on deployment day (2026-12-09)
+
+The owner chose to open mining at once instead of 48 hours after deployment. The start time is a constructor
+argument, so this meant one more deployment of the same code (job format v2):
+
+- v4: ProofMining `0x74eC26c1f524AbB1b0CAa635d86ba8D100F48961`, PROOF `0xa3136680759A14bc433857325A542428F9B4eE51`.
+- Mining opens 2026-12-09 08:30:00 UTC. The website market gate opens 7 days later (2026-12-16 08:30 UTC).
+- v3 (ProofMining `0x16D3Ff46e0F4E86D0f9Fe83565218173Fcb2D94C`, token `0xeC9b781D0975A9c578E8409Aa22707fd8ae2a5F5`) was deployed about two hours earlier and never
+  announced. Like v1 and v2, it is immutable and is listed as retired.
 

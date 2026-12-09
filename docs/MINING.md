@@ -1,6 +1,6 @@
 # Mining $PROOF
 
-Mining opens **2026-12-13 02:39:20 UTC** on BNB Smart Chain. ProofMining: `0x16D3Ff46e0F4E86D0f9Fe83565218173Fcb2D94C`, PROOF token: `0xeC9b781D0975A9c578E8409Aa22707fd8ae2a5F5`.
+Mining opens **2026-12-09 08:30:00 UTC** on BNB Smart Chain. ProofMining: `0x74eC26c1f524AbB1b0CAa635d86ba8D100F48961`, PROOF token: `0xa3136680759A14bc433857325A542428F9B4eE51`.
 Use miner **1.0.1 or later**: earlier releases target retired contracts.
 
 ProofMint is its own proof-of-work competition. You are not mining BNB, and BNB Chain's consensus is unchanged:

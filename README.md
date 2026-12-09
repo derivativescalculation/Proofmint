@@ -10,7 +10,7 @@ GPU proof-of-work mining for **$PROOF**, verified and settled entirely on BNB Sm
 - Rewards can be taken as PROOF or as **mining lots**: transferable ERC-721 receipts, each fully backed by and redeemable once for a fixed amount of PROOF.
 - Every proof, challenge, claim, lot and mint can be re-derived by an **independent auditor** from public chain data.
 
-> **Status: deployed on BNB Smart Chain mainnet. Mining opens 2026-12-13 02:39:20 UTC.**
+> **Status: deployed on BNB Smart Chain mainnet. Mining opens 2026-12-09 08:30:00 UTC.**
 > Site: https://proofmint-web-production.up.railway.app. The contracts are immutable, have no admin keys,
 > and are source-verified on Sourcify. They have **not had an external security audit** (owner decision,
 > docs/DECISIONS.md D-018). Use at your own risk; see `LICENSE`.
@@ -18,20 +18,21 @@ GPU proof-of-work mining for **$PROOF**, verified and settled entirely on BNB Sm
 
 | Contract (BSC, chain 56) | Address |
 |---|---|
-| ProofMining | `0x16D3Ff46e0F4E86D0f9Fe83565218173Fcb2D94C` |
-| ProofToken ($PROOF) | `0xeC9b781D0975A9c578E8409Aa22707fd8ae2a5F5` |
-| MiningLots (PMLOT) | `0x342757Db70CA2538a0136a683c13d5b267384408` |
-| Treasury | `0xEF620044202e8d5Bf14e5B5B1814364BdC6d2199` |
-| ProofMarket | `0x736a402fAAB906cd1313Ce21D724781570BcbdE3` |
-| LotMarket | `0x1eefaBC488E27dF0B2C8293c767F73Fe63B0740C` |
+| ProofMining | `0x74eC26c1f524AbB1b0CAa635d86ba8D100F48961` |
+| ProofToken ($PROOF) | `0xa3136680759A14bc433857325A542428F9B4eE51` |
+| MiningLots (PMLOT) | `0x2E7c3a6e624Cf6042A61Bb21Bb760dB1663927d8` |
+| Treasury | `0x14beb6642143f488d4C0BFD802B578B010eFF276` |
+| ProofMarket | `0xA2Cc4d143243Ee087Dc573f228c898f2b96d9F92` |
+| LotMarket | `0x8a8F25f9E4b96F9ED2A5eBD1bB82C2e87E0eA303` |
 
-**Retired, do not use.** Two earlier deployments were replaced before mining opened. They are immutable and can't be
+**Retired, do not use.** Three earlier deployments were replaced before mining opened. They are immutable and can't be
 switched off, so they still open at their own start times. Any "PROOF" from them is not the project's token.
 
 | Retired | ProofMining | Token | Why | Record |
 |---|---|---|---|---|
 | v1 | `0x482601DC3B0f69837CEDDaE374ea68A6Bb56Dd24` | `0x77aC458C5a0Ec8F7186f606c8bae7BE508aad7C9` | Emission changed to participation tiers (D-020) | [56-system-retired-v1.json](deployments/56-system-retired-v1.json) |
 | v2 | `0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC` | `0x4E189932E1415b6C6280a1071a11DB06604c8842` | Job header did not commit to the difficulty (D-022) | [56-system-retired-v2.json](deployments/56-system-retired-v2.json) |
+| v3 | `0x16D3Ff46e0F4E86D0f9Fe83565218173Fcb2D94C` | `0xeC9b781D0975A9c578E8409Aa22707fd8ae2a5F5` | Replaced the same day to start mining at once instead of after 48 h (D-023); never announced | [56-system-retired-v3.json](deployments/56-system-retired-v3.json) |
 
 Deployment record: [deployments/56-system.json](deployments/56-system.json). Live verification (creation, wiring, every
 parameter, Sourcify exact match, the site's config): [deployments/56-live-verification.json](deployments/56-live-verification.json).
@@ -68,7 +69,7 @@ Tested:
 
 Not yet tested:
 - Transactions from real wallet apps (MetaMask, Trust, OKX…) against the live contracts. Mining opens on
-  2026-12-13 and trading on 2026-12-20; until then there is no PROOF to claim, lot or trade.
+  2026-12-09 08:30 UTC and trading on 2026-12-16; before the first claims there is no PROOF to lot or trade.
 - GPUs other than a GTX 1660 SUPER, rigs with two or more GPUs, and Linux.
 - An external security audit has not been done.
 
