@@ -26,7 +26,7 @@ electricity and may cost more than it earns.
 
 ## Windows (ready-to-run)
 
-1. Download `ProofMint-Miner-1.0.2-windows-x64.zip` from the [v1.0.2 release](https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.2). Check its SHA-256 against
+1. Download `ProofMint-Miner-1.0.3-windows-x64.zip` from the [v1.0.3 release](https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.3). Check its SHA-256 against
    `SHA256SUMS.txt` (PowerShell: `Get-FileHash .\ProofMint-Miner-*.zip`).
 2. Unzip it anywhere and run `ProofMint-Miner.exe`.
 3. Enter your payout address, then type it again to confirm.
@@ -43,7 +43,7 @@ Files next to the program:
 
 | File | What it is |
 |---|---|
-| `proofminer-config.json` | Payout address and options (`devices`, `proofsPerEpoch`, `claimEveryHours`, `skipPreflight`) |
+| `proofminer-config.json` | Payout address and options: `devices`, `proofsPerEpoch`, `claimEveryHours`, `skipPreflight`, `maxTemp` (°C, default 83; the miner slows down to stay under it) and `duty` (0.1–1, share of time the GPU mines) |
 | `proofminer-gas-wallet.env` | The gas wallet's private key, stored unencrypted. Anyone with this file can spend its BNB. Keep only a little BNB there, never share or upload the file, and don't delete it while it still holds BNB |
 | `proofminer-log.jsonl` | Every proof and claim, with transaction hashes |
 
@@ -63,6 +63,13 @@ python -m proofminer.app                                # same first-run setup a
 
 On Linux, install the vendor OpenCL runtime first: `nvidia-driver-*` (NVIDIA), ROCm OpenCL (AMD) or
 `intel-opencl-icd` (Intel). `clinfo` should list your GPU.
+
+### Laptops and 4 GB GPUs
+
+- The 2 GB table needs about 2.1 GB of free GPU memory. On a 4 GB card, close browsers, games and overlays first,
+  or set Windows to run them on the integrated GPU. `nvidia-smi` shows what uses GPU memory.
+- Laptop GPUs run hot. At `maxTemp` (default 83 °C) the miner lowers its duty cycle to stay under the limit, and
+  it stops completely only 5 °C above. Keeping the laptop plugged in, raised and with clear vents gives more hashrate.
 
 ## How rewards work
 
@@ -87,5 +94,5 @@ Fewer proofs per hour means less gas for the same expected reward. Set `proofsPe
 ```sh
 python -m venv .venv-build
 .venv-build/Scripts/pip install pyinstaller pyopencl numpy nvidia-ml-py "web3>=7,<8" eth-abi eth-account
-.venv-build/Scripts/python tools/build_miner.py --version 1.0.2
+.venv-build/Scripts/python tools/build_miner.py --version 1.0.3
 ```

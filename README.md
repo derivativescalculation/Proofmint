@@ -51,7 +51,7 @@ Pre-launch rehearsal on a mainnet fork (same code; v3 start-time setting): [depl
 | Indexer, public API, AI mining assistant | Implemented; integration-tested against real chain activity |
 | Web app (`web/`): network, explorer, PROOF order book, lot market, portfolio (claims, lots), mining guide | Implemented; browser end-to-end test (headless Chrome, every action checked on-chain) |
 | Hosting: one container (indexer + API + web) on Railway | Live: https://proofmint-web-production.up.railway.app, on the mainnet launch contracts (`/api/config` returns the addresses above) |
-| Windows miner package | [Release v1.0.2](https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.2) with SHA-256 checksums; not code-signed (use 1.0.1 or later; 1.0.0 targets a retired deployment) |
+| Windows miner package | [Release v1.0.3](https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.3) with SHA-256 checksums; not code-signed (use 1.0.1 or later; 1.0.0 targets a retired deployment) |
 
 ## What has been tested, and what has not
 

@@ -72,7 +72,7 @@ and API. The owner chose to launch before Phase D (external audit), D-018; Phase
 | E4 | Official pool | **Owner** | ✅ not offered: no team-funded gas (D-019); pools and relayers are permissionless |
 | E5 | `ANTHROPIC_API_KEY` and spending limit for the assistant (optional; rule-based fallback otherwise) | **Owner** | ⬜ |
 | E6 | Source verification on BscScan (API key) / Sourcify for every contract | Dev | ✅ Sourcify exact match for all 6 (`tools/verify_sources.py`); BscScan badge needs a BscScan API key |
-| E7 | Release tag of the audited commit; signed miner release on GitHub | Dev | 🔄 v1.0.2 released with SHA-256 checksums; not code-signed (B9) |
+| E7 | Release tag of the audited commit; signed miner release on GitHub | Dev | 🔄 v1.0.3 released with SHA-256 checksums; not code-signed (B9) |
 | E8 | Announcement: contract addresses, mining start time (2026-12-09 08:30:00 UTC, D-023), docs, risk disclosures | **Owner** | ⬜ |
 
 ## Phase F — Launch and first 72 hours

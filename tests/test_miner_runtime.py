@@ -577,6 +577,18 @@ def test_preflight_checks_each_gpu_against_its_own_table(monkeypatch):
     assert "2.00 GiB on the GPU, 32 bytes per element" in cli.table_desc(n)
 
 
+def test_preflight_fits_a_4gb_laptop_gpu_with_2_33_gib_free(monkeypatch):
+    # Field report: RTX 3050 Laptop (4 GB) with 2.33 GiB free was refused by the old 384 MiB margin. The miner's
+    # measured overhead beyond the table is 53 MiB, so this card must pass; a card that can't hold the table must not.
+    GIB, MIB = preflight.GIB, preflight.MIB
+    monkeypatch.setattr(preflight, "host_memory", lambda: preflight.HostMemory(16 * GIB, 4 * GIB, 44 * GIB, 11 * GIB))
+    n = 1 << 26
+    monkeypatch.setattr(preflight, "gpu_memory", lambda name, ordinal=0: (4 * GIB, int(2.33 * GIB)))
+    assert preflight.check(n, "NVIDIA GeForce RTX 3050 Laptop GPU", 0).ok
+    monkeypatch.setattr(preflight, "gpu_memory", lambda name, ordinal=0: (4 * GIB, 2 * GIB + 50 * MIB))
+    assert not preflight.check(n, "NVIDIA GeForce RTX 3050 Laptop GPU", 0).ok
+
+
 # == M-6: auto-claim =================================================================================
 class ClaimChain:
     genesis, epoch_length, grace, lots = 0, 60, 20, None
@@ -799,4 +811,51 @@ def test_submitter_clock_falls_back_to_local_time_before_any_read():
 
     sub = cli.Submitter(C(), MemLog())
     assert abs(sub._block_time() - time.time()) < 2
+
+
+# == field report (RTX 3050 Laptop at 83 C): throttle smoothly instead of stopping and starting ========
+def test_thermal_step_holds_the_gpu_under_the_limit():
+    d = 1.0
+    for _ in range(3):
+        d = cli.thermal_step(d, 83, 83)
+    assert abs(d - 0.85 ** 3) < 1e-9
+    for _ in range(100):
+        d = cli.thermal_step(d, 90, 83)
+    assert d == 0.3  # never below the floor: a hot laptop still mines
+    assert cli.thermal_step(0.5, 81, 83) == 0.5  # inside the band: hold
+    d = 0.5
+    for _ in range(20):
+        d = cli.thermal_step(d, 75, 83)
+    assert d == 1.0  # cooled down: back to full speed
+
+
+def test_hot_gpu_keeps_mining_throttled_without_full_pauses(worker_env, monkeypatch, capsys):
+    from proofminer.telemetry import Reading
+
+    class Hot:
+        def __init__(self, *a, **k):
+            pass
+
+        def read(self):
+            return Reading(temperature_c=84)  # over the 83 C limit, under the 88 C hard stop
+
+    monkeypatch.setattr(cli, "Telemetry", Hot)
+    stop = threading.Event()
+    w = cli.DeviceWorker(0, worker_env.dev, _args(max_temp=83), worker_env.chain, FakeWatcher(), FakeSub(), [ALICE], stop,
+                         plog=MemLog(), engine_factory=FakeEngine)
+    w.start()
+    assert wait_for(lambda: w.sub.q.qsize() >= 3)  # it keeps finding solutions while hot
+    stop.set()
+    w.join(5)
+    out = capsys.readouterr().out
+    assert w.thermal_duty < 1.0 and "mining at" in out and "pausing until" not in out
+    assert out.count("mining at") == 1  # logged at most once a minute, not every batch
+
+
+def test_packaged_app_passes_max_temp_and_duty_from_config():
+    import inspect
+    from proofminer import app
+    src = inspect.getsource(app.main)
+    assert '"--max-temp"' in src and 'cfg.get("maxTemp", 83)' in src
+    assert '"--duty"' in src and 'cfg.get("duty", 1.0)' in src
 

@@ -17,7 +17,9 @@ ELEMENT_BYTES = 32
 
 # Margins on top of the table itself: kernel/queue/driver overhead on the GPU, and Python/NumPy/web3
 # plus the driver's staging on the host.
-VRAM_MARGIN = 384 * MIB
+# Measured (packaged miner 1.0.2, GTX 1660 SUPER, NVML peak during a self-test): 2,101 MiB in total for a
+# 2,048 MiB table, i.e. 53 MiB of context, kernels and buffers. 128 MiB leaves more than twice that.
+VRAM_MARGIN = 128 * MIB
 COMMIT_MARGIN = 1 * GIB
 RAM_MIN_AVAILABLE = 1 * GIB
 

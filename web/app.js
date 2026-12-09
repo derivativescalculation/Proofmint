@@ -857,13 +857,13 @@
   // ------------------------------------------------------------------------------------------- mine
   const TUTORIAL = { src: "media/tutorial.mp4", poster: "media/tutorial-poster.jpg", caption: "Download, payout address, gas wallet, mining and automatic claims · 1 min" };
   const REL = {
-    version: "1.0.2", size: "32.8 MB",
-    zip: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.2/ProofMint-Miner-1.0.2-windows-x64.zip",
-    sums: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.2/SHA256SUMS.txt",
-    page: "https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.2",
+    version: "1.0.3", size: "32.8 MB",
+    zip: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.3/ProofMint-Miner-1.0.3-windows-x64.zip",
+    sums: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.3/SHA256SUMS.txt",
+    page: "https://github.com/derivativescalculation/Proofmint/releases/tag/v1.0.3",
     repo: "https://github.com/derivativescalculation/Proofmint",
     guide: "https://github.com/derivativescalculation/Proofmint/blob/main/docs/MINING.md",
-    sha256: "bc0782b3c3765090c626f0f2aadfd53fc5e297cc32913c22964e8c20bcaaa3d1",
+    sha256: "294b3fc5909e9d66327091abca0fc0e1a5bff73b221c12947f3eb93120b1aadc",
   };
   const FAQ = (c) => [
     ["When does mining start?", `${new Date(c.genesis * 1000).toUTCString().replace("GMT", "UTC")}. Start the miner any time before; it waits and begins by itself.`],
@@ -905,7 +905,7 @@ python -m proofminer.app         <span class="c"># same setup as the Windows app
         <section class="dl-card">
           <div class="dl-meta"><span class="tag">Windows 10 / 11 · x64</span><span class="faint mono">v${REL.version} · ${REL.size}</span></div>
           <h2>ProofMint Miner</h2>
-          <p>One file. No setup tools. Needs a GPU with 4 GB+ memory. Tested on an NVIDIA GTX 1660 SUPER; other GPUs are untested.</p>
+          <p>One file. No setup tools. Needs a GPU with 4 GB+ memory. Tested on an NVIDIA GTX 1660 SUPER; also runs on an RTX 3050 Laptop GPU (4 GB).</p>
           <a class="btn primary lg block" href="${REL.zip}" download>Download for Windows <span class="arrow">↓</span></a>
           <div class="dl-links">${ext(REL.page, "Release notes")}${ext(REL.repo, "Source code")}${ext(REL.guide, "Full guide")}</div>
           <div class="sha"><span>SHA-256</span><code title="${REL.sha256}">${REL.sha256.slice(0, 12)}…${REL.sha256.slice(-8)}</code>${copyBtn(REL.sha256)}</div>

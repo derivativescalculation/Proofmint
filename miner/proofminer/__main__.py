@@ -495,6 +495,7 @@ class DeviceWorker(threading.Thread):
         self.engine_factory = engine_factory or (lambda: open_engine(args, dev, chain.table_size))
         self.tel = Telemetry(dev.name, dev.index)
         self.hashrate, self.found, self.hashes, self.overflow = 0.0, 0, 0, 0
+        self.thermal_duty, self._thermal_logged = 1.0, 0.0  # throttling that keeps the GPU under --max-temp
         self.reading, self.error, self.engine_name, self.epoch, self.difficulty = None, None, "-", None, 0
         self.restarts, self.fatal, self.gave_up, self.paused = 0, False, False, False
 
@@ -582,16 +583,24 @@ class DeviceWorker(threading.Thread):
                 job = jobs[beneficiary]
                 if epoch_difficulty is None or epoch_difficulty < job.min_difficulty:
                     # The difficulty is part of the job header, so it is fixed before hashing and kept for the epoch.
-                    epoch_difficulty = max(job.min_difficulty, int(self.hashrate * chain.epoch_length / args.submissions_per_epoch), 1)
+                    epoch_difficulty = max(job.min_difficulty, int(self.hashrate * args.duty * self.thermal_duty * chain.epoch_length / args.submissions_per_epoch), 1)
                     epoch_difficulty = min(epoch_difficulty, MAX_DIFFICULTY)
                 self.difficulty = difficulty = epoch_difficulty
                 header = job.header(difficulty)
 
                 self.reading = reading = self.tel.read()
-                if args.max_temp and reading.temperature_c is not None and reading.temperature_c >= args.max_temp:
-                    log(f"{self.tag()} GPU at {reading.temperature_c}C >= limit {args.max_temp}C; pausing")
+                temp = reading.temperature_c if args.max_temp else None
+                if temp is not None and temp >= args.max_temp + 5:  # throttling isn't holding it: full stop to cool
+                    log(f"{self.tag()} GPU at {temp}C, well over the {args.max_temp}C limit; pausing until {args.max_temp - 5}C")
                     while (rd := self.tel.read()).temperature_c is not None and rd.temperature_c > args.max_temp - 5:
                         time.sleep(2)
+                    self.thermal_duty = min(self.thermal_duty, 0.5)
+                elif temp is not None:
+                    self.thermal_duty = thermal_step(self.thermal_duty, temp, args.max_temp)
+                    if self.thermal_duty < 1.0 and time.time() - self._thermal_logged > 60:
+                        self._thermal_logged = time.time()
+                        log(f"{self.tag()} GPU at {temp}C (limit {args.max_temp}C): mining at {self.thermal_duty:.0%} of the time "
+                            f"to stay under it. Better cooling (plugged in, raised, vents clear) gives more hashrate.")
 
                 r = engine.search(header, target(difficulty), nonce)
                 nonce += r.hashes
@@ -608,14 +617,25 @@ class DeviceWorker(threading.Thread):
                         self.sub.q.put((job, beneficiary, args.tip_bps, n, difficulty))
                     else:
                         log(f"{self.tag()} GPU result {n:#x} failed the CPU re-check; discarded")
-                if args.duty < 1.0:
-                    time.sleep(r.seconds * (1 - args.duty) / args.duty)
+                d = args.duty * self.thermal_duty
+                if d < 1.0:
+                    time.sleep(r.seconds * (1 - d) / d)
         finally:
             if engine is not None:
                 try:
                     engine.destroy()
                 except Exception as exc:
                     log(f"{self.tag()} releasing the engine failed: {exc}")
+
+
+def thermal_step(duty: float, temp: float, limit: float, floor: float = 0.3) -> float:
+    """Duty-cycle controller that holds a hot GPU just under `limit` instead of stopping and starting it:
+    at or above the limit the duty drops by 15% (not below `floor`); 3 C under it, it recovers 5% a batch."""
+    if temp >= limit:
+        return max(floor, duty * 0.85)
+    if temp <= limit - 3:
+        return min(1.0, duty + 0.05)
+    return duty
 
 
 def supervise(workers: list, sub, args, poll: float = 1.0) -> str:
@@ -627,10 +647,12 @@ def supervise(workers: list, sub, args, poll: float = 1.0) -> str:
             return "workers-stopped"
         if time.time() - last_status > args.status_every:
             last_status = time.time()
-            total = sum(w.hashrate for w in workers if w.is_alive() and not w.paused)
+            total = sum(w.hashrate * args.duty * w.thermal_duty for w in workers if w.is_alive() and not w.paused)
             per = " ".join(f"{w.tag()}{w.engine_name[:4]} {w.hashrate / 1e6:.2f}" for w in workers)
             rd = workers[0].reading.short() if workers[0].reading else ""
             paused = " | PAUSED: gas wallet empty" if any(w.paused for w in workers) else ""
+            hot = min((w.thermal_duty for w in workers), default=1.0)
+            paused += f" | heat throttle {hot:.0%}" if hot < 1.0 else ""
             log(f"{total / 1e6:6.2f} MH/s total ({per}) | found {sum(w.found for w in workers)} accepted {sub.accepted} "
                 f"rejected {sub.rejected} stale {sub.stale} | {rd}{paused}")
     return "duration"

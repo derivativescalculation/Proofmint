@@ -234,6 +234,8 @@ def main() -> None:
                 "--beneficiary", cfg["payout"], "--devices", str(cfg.get("devices", "all")),
                 "--submissions-per-epoch", str(cfg.get("proofsPerEpoch", 2)), "--auto-claim",
                 "--claim-every", str(cfg.get("claimEveryHours", 6)), "--status-every", "60",
+                "--max-temp", str(int(min(max(float(cfg.get("maxTemp", 83)), 60), 90))),
+                "--duty", str(min(max(float(cfg.get("duty", 1.0)), 0.1), 1.0)),
                 "--proof-log", str(d / LOG_FILE)]
     if cfg.get("skipPreflight"):  # advanced: mine even if the memory pre-flight is too cautious for this system
         sys.argv.insert(3, "--skip-preflight")
