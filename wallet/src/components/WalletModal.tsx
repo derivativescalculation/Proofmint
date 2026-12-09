@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import QRCode from "qrcode";
 import { formatUnits } from "viem";
@@ -125,20 +125,38 @@ function Avatar({ address, size = 56 }: { address: string; size?: number }) {
 
 // ---------------------------------------------------------------------------------------------- shell
 function Sheet({ title, onBack, onClose, children }: { title: string; onBack?: () => void; onClose: () => void; children: ReactNode }) {
+  const sheet = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     const prev = document.body.style.overflow;
+    const opener = document.activeElement as HTMLElement | null;
     document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const focusables = () =>
+      Array.from(sheet.current?.querySelectorAll<HTMLElement>('button, a[href], input, [tabindex]:not([tabindex="-1"])') || []).filter((el) => !el.hasAttribute("disabled"));
+    // Move focus into the dialog and keep Tab inside it while it is open.
+    (focusables()[0] || sheet.current)?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") return close.current();
+      if (e.key !== "Tab") return;
+      const els = focusables();
+      if (!els.length) return;
+      const first = els[0], last = els[els.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      else if (!sheet.current?.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    };
     window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = prev;
       window.removeEventListener("keydown", onKey);
+      opener?.focus?.();
     };
-  }, [onClose]);
+  }, []);
   // Portal to <body>: a header with backdrop-filter would otherwise trap this position:fixed layer.
   return createPortal(
     <div className="wm-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="wm-sheet" role="dialog" aria-modal="true" aria-labelledby="wm-title">
+      <div className="wm-sheet" role="dialog" aria-modal="true" aria-labelledby="wm-title" ref={sheet} tabIndex={-1}>
         <div className="wm-head">
           {onBack ? (
             <button className="wm-iconbtn" onClick={onBack} aria-label="Back">

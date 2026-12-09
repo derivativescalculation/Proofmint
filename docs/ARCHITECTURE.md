@@ -55,7 +55,7 @@ dashboards, the AI layer, and the marketplace UI.
 
 | Component | You must trust | You do not need to trust |
 |---|---|---|
-| Issuance | BSC validators (ordering, liveness, censorship resistance) and the contract code (audited, immutable) | The ProofMint team, any server, any pool |
+| Issuance | BSC validators (ordering, liveness, censorship resistance) and the contract code (immutable; not externally audited, see D-018) | The ProofMint team, any server, any pool |
 | Solo mining | Your own miner build (open source, reproducible) | Anyone else |
 | Pool mining | The pool, for its internal payout split, as in Bitcoin | The pool for issuance: it cannot mint or inflate |
 | Relayers | Nothing: a relayer can only submit your proof unchanged, crediting you | — |
@@ -113,8 +113,9 @@ invisible balances in wallets, and no trustless escrow, and gain nothing. Instea
 
 ### 3.4 Rewards: time-based epochs, pro-rata work, self-chosen difficulty
 
-- Emission per epoch is fixed by time (`block.timestamp`). Hashrate cannot inflate rewards, and
-  difficulty manipulation cannot change issuance.
+- Each epoch's reward is set when it opens, from the previous epoch's verified work (D-020: 500 / 2,000 /
+  20,000 PROOF at 4.5 and 45 GH/s), capped at 21M in total. Verified work tracks real hashes only because
+  the job header commits to the difficulty (job format v2, D-022).
 - Pro-rata payouts within an epoch, with self-chosen difficulty, remove Bitcoin-style block races,
   orphaned solutions, and most of the need for pools.
 - Small solo miners pay gas per proof. A single GPU making a few proofs per epoch spends a
@@ -163,15 +164,15 @@ invisible balances in wallets, and no trustless escrow, and gain nothing. Instea
 | Fake / invalid proofs | Full Autolykos v2 check on-chain |
 | Duplicate proofs | `spent[keccak(header, nonce)]`, checked before the expensive verification |
 | Replay across chains or deployments | Header binds `chainId` and contract address |
-| Front-running / proof theft | Header binds beneficiary and tip; a copied proof pays the original miner (tested) |
+| Front-running / proof theft | Header binds beneficiary, tip and difficulty; a copied proof pays the original miner at its own difficulty (tested). The tip goes to whoever lands the transaction |
 | Precomputation | Challenge derived from previous challenge + hash chain of all accepted proofs |
-| Difficulty manipulation | Issuance is time-based; the floor moves at most ×2 / ×½ per epoch |
+| Difficulty manipulation | Difficulty is committed in the header before hashing (v2 jobs); the floor moves at most ×2 / ×½ per epoch |
 | Reward inflation | Immutable minter, schedule bounded by cap, `ERC20Capped` as a second guard |
 | Reentrancy | `submit` makes no external calls except the precompile; `claim` calls only our own token |
 | Reorgs | BSC fast finality; miners read jobs at the `finalized` tag; grace window for submissions |
 | Validator censorship | Grace window, any relayer can submit, private RPC submission (future) |
 | Key theft by miner software | The miner needs only the beneficiary *address*. A throwaway submitter key pays gas. It never asks for seed phrases |
-| Malicious miner updates | Planned: open source, reproducible builds, signed releases, no silent auto-update |
+| Malicious miner updates | Open source, SHA-256 checksums on every release, no auto-update. Not yet: code signing, reproducible builds |
 
 Still needed before mainnet: independent audits (contracts + miner), fuzz/invariant tests
 (Foundry), formal review of the Yul verifier, a bug bounty, and an economic simulation.

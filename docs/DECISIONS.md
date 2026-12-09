@@ -136,3 +136,25 @@ The market contracts themselves have no time gate and no admin, and PROOF is tra
 contract calls or third-party venues are possible earlier. The owner chose this over a token-level transfer
 lock, which would have required another redeploy.
 
+## D-022 · Job header commits to the difficulty; v3 redeploy, v2 retired (2026-12-09)
+
+**Finding.** The internal audit of 2026-12-09 (AUDIT_REPORT_2026-12-09.md, C-1 and C-2) found that the v1 job header did
+not include the difficulty, which the contract credits as work:
+
+- **Post-hoc difficulty.** A miner could hash first and then declare the largest difficulty the hit allowed. In a test
+  with identical hashing, the honest miner earned 67.3 PROOF and the post-hoc miner 432.7.
+- **Tier manipulation.** One lucky proof could lift the previous epoch's measured hashrate across a reward tier.
+- **Front-running.** Anyone could copy a pending proof and resubmit it at the minimum difficulty, spending its key and
+  leaving the victim credited at the floor.
+
+**Decision (owner).** Fix it and redeploy before mining opens:
+
+- The job header (format v2, tag `ProofMint.v2.job`) now commits to the difficulty. A solution is valid for exactly
+  the difficulty chosen before hashing.
+- The miner and pool fix their difficulty per epoch.
+- Autolykos v2, the GPU kernels, the emission tiers, the fee, the cap and the lot size are unchanged.
+- The v2 deployment (ProofMining `0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC`, token `0x4E189932E1415b6C6280a1071a11DB06604c8842`)
+  is retired. Like v1, it is immutable and still opens at its own start time, so it is announced as not ProofMint.
+- New mining start: 2026-12-13 02:39:20 UTC. The website market gate stays at 7 days after that (D-021).
+- The miner release moves to 1.0.1, which speaks only the v2 job format.
+

@@ -117,7 +117,9 @@ def main() -> None:
     ap.add_argument("--treasury-owner", required=True, help="address that controls the fee treasury (use a Safe)")
     ap.add_argument("--confirm-chain", type=int)
     ap.add_argument("--launch", action="store_true")
-    ap.add_argument("--start-in", type=int)
+    ap.add_argument("--start-in", type=int, help="mining opens this many seconds after the latest block")
+    ap.add_argument("--start-at", type=int, help="mining opens at this exact unix time (UTC)")
+    ap.add_argument("--market-delay-days", type=int, default=7, help="website market gate after mining opens (D-021)")
     ap.add_argument("--out", type=Path)
     args = ap.parse_args()
     key = load_key("PROOFMINT_DEPLOYER_KEY") or sys.exit("set PROOFMINT_DEPLOYER_KEY (environment or .env)")
@@ -132,11 +134,17 @@ def main() -> None:
     if out.exists():
         sys.exit(f"refusing: {out} already exists")
     print(f"chain {chain} | deployer {acct.address} | balance {Web3.from_wei(w3.eth.get_balance(acct.address), 'ether')} | preset {args.preset}")
-    start = None if args.start_in is None else w3.eth.get_block("latest")["timestamp"] + args.start_in
+    if args.start_in is not None and args.start_at is not None:
+        sys.exit("pass --start-in or --start-at, not both")
+    now = w3.eth.get_block("latest")["timestamp"]
+    start = args.start_at if args.start_at is not None else (None if args.start_in is None else now + args.start_in)
+    if start is not None and start <= now + 600:
+        sys.exit("refusing: the start time must be at least 10 minutes after the latest block")
     try:
         rec = deploy_system(w3, acct, args.preset, args.treasury_owner, start, args.launch)
     except core.DeployRefused as exc:
         sys.exit(f"refusing: {exc}")
+    rec["marketOpensAt"] = int(rec["genesis"]) + args.market_delay_days * 86400
     out.write_text(json.dumps(rec, indent=2) + "\n")
     print(json.dumps({k: rec[k] for k in ("ProofMining", "ProofToken", "MiningLots", "Treasury", "ProofMarket", "LotMarket", "genesis")}, indent=2))
     print(f"-> {out}")

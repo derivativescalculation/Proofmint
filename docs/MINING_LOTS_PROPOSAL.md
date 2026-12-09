@@ -1,5 +1,9 @@
 # GPU Mining Lots — Design (approved) and Implementation Notes
 
+> **Historical document.** Superseded by the deployed system. Current state: README.md, docs/STATUS.md,
+> docs/DECISIONS.md (D-017 to D-022). Statements below about deployment status, lot size or launch
+> readiness describe the time of writing.
+
 Status: **approved (Approach A) and implemented in the contracts; tested locally; not deployed; not externally
 audited.** Approved 2026-12-08. The design below is kept as approved. Implementation notes are in §6.
 

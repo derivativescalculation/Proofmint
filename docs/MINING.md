@@ -2,12 +2,26 @@
 
 Mining opens **2026-12-11 02:39:20 UTC** on BNB Smart Chain. ProofMining: `0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC`.
 
+ProofMint is its own proof-of-work competition. You are not mining BNB, and BNB Chain's consensus is unchanged:
+your GPU mines Autolykos v2 solutions, and a contract on BNB Smart Chain verifies them and pays PROOF.
+
+Rewards, PROOF's price, profitability and marketplace liquidity are not guaranteed. Mining costs gas and
+electricity and may cost more than it earns.
+
 ## What you need
 
-- A GPU with 4 GB of video memory or more and a current driver (NVIDIA, AMD or Intel; the miner uses OpenCL).
-- About 8 GB of system memory (the 2 GiB mining table is mirrored in system memory by most drivers).
-- Your own wallet address for rewards (MetaMask, Trust, OKX…). It needs no BNB.
-- About 0.005 BNB for gas: roughly 90 proofs, or about 2 days at the default 2 proofs per hour.
+- A GPU with 4 GB of video memory or more and an OpenCL driver.
+  - Tested: NVIDIA GeForce GTX 1660 SUPER (6 GB), Windows 11, OpenCL.
+  - Expected to work, untested: other NVIDIA, AMD and Intel GPUs, rigs with two or more GPUs, and Linux.
+  - The miner checks its GPU results against a CPU reference every epoch and stops if they don't match.
+  - The memory pre-check and temperature protection work on NVIDIA only.
+- About 8 GB of system memory (most drivers mirror the 2 GiB mining table in system memory).
+- A **payout address**: a wallet you control and can sign with on BNB Chain (MetaMask, Trust Wallet…).
+  - **Never use an exchange deposit address.** Rewards are credited to this address on the ProofMint contracts.
+    Moving them into the wallet (Withdraw or Issue lots on the Portfolio page) needs a signature from this address
+    and a little BNB for gas (about $0.01).
+  - Rewards credited to an address nobody can sign for are lost.
+- About 0.005 BNB for the miner's gas wallet: roughly 90 proofs, or about 2 days at the default 2 proofs per hour.
 
 ## Windows (ready-to-run)
 
@@ -18,18 +32,23 @@ Mining opens **2026-12-11 02:39:20 UTC** on BNB Smart Chain. ProofMining: `0xB64
 4. The miner creates a gas wallet on your PC and shows its address. Send about 0.005 BNB (BNB Chain) to it.
 5. Mining starts by itself. Before the opening time it waits with a countdown.
 
-Windows SmartScreen or antivirus software may warn about an unsigned miner. That is common for GPU miners;
-the source is public, and you can build the package yourself (see "Build the package").
+Windows SmartScreen or antivirus software may warn about the miner. It is not code-signed, and GPU miners are
+often flagged. The source is public; check the SHA-256, or build the package yourself (see "Build the package").
+
+Use one gas wallet per PC. If you copy a configured folder to another PC, delete `proofminer-gas-wallet.env` in the
+copy first. Two miners sharing one gas wallet collide on transaction nonces.
 
 Files next to the program:
 
 | File | What it is |
 |---|---|
 | `proofminer-config.json` | Payout address and options (`devices`, `proofsPerEpoch`, `claimEveryHours`, `skipPreflight`) |
-| `proofminer-gas-wallet.env` | The gas wallet's private key. Keep it private, and keep only a little BNB on that wallet |
+| `proofminer-gas-wallet.env` | The gas wallet's private key, stored unencrypted. Anyone with this file can spend its BNB. Keep only a little BNB there, never share or upload the file, and don't delete it while it still holds BNB |
 | `proofminer-log.jsonl` | Every proof and claim, with transaction hashes |
 
 ## Linux (and Windows from source)
+
+These steps are provided but have not yet been tested on Linux hardware.
 
 ```sh
 git clone https://github.com/derivativescalculation/Proofmint && cd Proofmint
@@ -49,9 +68,13 @@ On Linux, install the vendor OpenCL runtime first: `nvidia-driver-*` (NVIDIA), R
 - Every hour (an epoch), the reward is shared by everyone who submitted valid proofs, in proportion to verified work.
   Miners receive 98%, and 2% goes to the treasury.
 - The reward grows with network hashrate: 500 PROOF per hour below 4.5 GH/s, 2,000 from 4.5 GH/s, 20,000 from
-  45 GH/s. Mining ends when 21,000,000 PROOF have been issued.
-- The miner claims finished epochs automatically every 6 hours (about $0.01 of gas per claim). Claimed rewards
-  appear on the site's Portfolio page. Withdraw them as PROOF there, or keep them as mining lots (10 PROOF each).
+  45 GH/s. Mining ends when 21,000,000 PROOF of emission has been assigned to epochs. Epochs nobody mines
+  are never minted, so the final supply can be lower.
+- The miner claims finished epochs automatically every 6 hours (about $0.01 of gas per claim, paid by the gas
+  wallet). Claimed rewards are credited to your payout address on the lots contract and appear on the site's
+  Portfolio page. Connect the payout wallet there to withdraw them as PROOF or issue mining lots (10 PROOF each).
+- The miner chooses its difficulty once per epoch, before hashing. The difficulty is part of the job, so a
+  solution counts only at that difficulty.
 
 ## Gas
 

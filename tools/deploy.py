@@ -52,11 +52,11 @@ PRESETS = {
     "mainnet-test": dict(epochLength=300, submissionGrace=90, tableSize=1 << 26, initialEpochReward=10**18,
                          halvingInterval=1, minDifficultyFloor=1 << 26, targetSubmissions=50, startDelay=150,
                          tokenName="ProofMint Test", tokenSymbol="tPROOF", lotSize=0),
-    # THE $PROOF LAUNCH (owner's decisions, 2026-12-08): 21,000,000 PROOF cap, 100% mined, 1 h epochs + 10 min
-    # grace, 300 PROOF per epoch halving every 35,000 epochs (~4 years), 10 PROOF lots, N = 2^26, floor 2^28,
-    # 200 target proofs per epoch, mining starts 48 h after deployment. Requires --launch to deploy.
-    # Participation-tiered emission (D-020): the reward of each hourly epoch follows the previous epoch's verified
-    # network hashrate; no halving; emission stops at the 21M cap.
+    # THE $PROOF LAUNCH (owner's decisions D-017..D-022): 21,000,000 PROOF cap, no premine, 1 h epochs + 10 min
+    # grace, 500 / 2,000 / 20,000 PROOF per epoch by the previous epoch's verified hashrate (tiers at 4.5 and
+    # 45 GH/s), no halving, 2% mining fee, 10 PROOF lots, N = 2^26, floor 2^28, 200 target proofs per epoch,
+    # mining starts 48 h after deployment unless a start time is given. Job format v2 (the header commits to
+    # the difficulty). Requires --launch to deploy.
     "mainnet-launch": dict(epochLength=3600, submissionGrace=600, tableSize=1 << 26, initialEpochReward=500 * 10**18,
                            halvingInterval=2**64 - 1, minDifficultyFloor=1 << 28, targetSubmissions=200,
                            startDelay=48 * 3600, tokenName="ProofMint", tokenSymbol="PROOF", lotSize=10 * 10**18,
@@ -68,8 +68,7 @@ DEFAULT_IDENTITY = {"tokenName": "ProofMint", "tokenSymbol": "PROOF", "lotSize":
                     "feeRecipient": "0x0000000000000000000000000000000000000000", "feeBps": 0,
                     "maxSupply": 0, "tierHashrate": [], "tierReward": []}
 
-# Which presets may be deployed on which chains. BSC mainnet (56) only accepts the labelled test token;
-# there is deliberately no $PROOF launch preset until tokenomics and an external audit are complete.
+# Which presets may be deployed on which chains. The launch preset additionally needs --launch.
 ALLOWED = {56: {"mainnet-test", "mainnet-launch"}, 97: {"testnet-e2e", "testnet"}}
 LOCAL_CHAINS = {31337}
 MAINNET_MAX_GAS_PRICE = Web3.to_wei(1, "gwei")

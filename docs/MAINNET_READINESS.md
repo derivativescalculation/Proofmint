@@ -1,5 +1,9 @@
 # ProofMint — BNB Smart Chain Mainnet Readiness Assessment
 
+> **Historical document.** Superseded by the deployed system. Current state: README.md, docs/STATUS.md,
+> docs/DECISIONS.md (D-017 to D-022). Statements below about deployment status, lot size or launch
+> readiness describe the time of writing.
+
 Date: 2026-12-08. Code: Step 1 consensus code (`580ac91`) plus one non-consensus change: token name and
 symbol are now constructor parameters (branch `step2-mainnet-test`). **Nothing has been deployed, minted,
 transferred or signed on mainnet.** All mainnet numbers below come from read-only calls against live BSC

@@ -41,14 +41,19 @@ The implementations are bit-exact with each other and with Ergo's official test 
 
 ```
 msg = keccak256(abi.encode(
-        keccak256("ProofMint.v1.job"), chainId, miningContract,
-        epoch, challenge[epoch], beneficiary, tipBps))
+        keccak256("ProofMint.v2.job"), chainId, miningContract,
+        epoch, challenge[epoch], beneficiary, tipBps, difficulty))
 ```
 
 The header binds the chain id and contract, so a proof can't be replayed on another chain or
 deployment. It binds the epoch challenge, so no work can be done before the epoch opens. It binds
-the beneficiary and tip, so a proof can't be redirected. Anyone can submit a proof, but it always
-credits the beneficiary it was mined for.
+the beneficiary and tip, so a proof can't be redirected. It binds the difficulty, so the difficulty
+is chosen before hashing and a solution is valid for exactly that difficulty. Anyone can submit a
+proof, but it always credits the beneficiary it was mined for, with the work it was mined for.
+
+Job format v1 (`keccak256("ProofMint.v1.job")`, no difficulty) was used by the retired deployments.
+It let a miner declare the difficulty after seeing the hit, and let anyone copy a pending proof and
+resubmit it at the minimum difficulty (AUDIT_REPORT_2026-12-09, C-1 and C-2). Do not use it.
 
 ## 3. Validity and work credit
 
@@ -58,7 +63,7 @@ A submission `(epoch, beneficiary, tipBps, nonce, d)` is accepted iff all of the
 1. Epoch `epoch` was opened (it has a non-zero challenge).
 2. `block.timestamp < epochEnd(epoch) + submissionGrace`.
 3. `minDifficulty[epoch] <= d <= 2^128`, and `tipBps <= 10000`.
-4. `keccak256(msg || nonce)` has not been used before.
+4. `keccak256(msg || nonce)` has not been used before (`msg` includes `d`, so this key is per difficulty).
 5. `hit(msg, nonce, epoch, N) < (2^256 - 1) / d`.
 
 An accepted proof credits `d` units of work. `d * tipBps / 10000` goes to `msg.sender` (the
@@ -66,10 +71,13 @@ relayer or pool that paid gas) and the rest to `beneficiary`. Each accepted proo
 `proofId` and emits `ProofInscribed`. That event holds everything needed to re-verify the proof
 from scratch.
 
-**Self-chosen difficulty.** A solution meets difficulty `d` with probability `1/d` per hash and
-earns `d` work. Expected credit per hash is therefore 1 whatever `d` is. Large miners pick a high
-`d` and submit rarely; small miners pick a low `d` and submit often enough to keep variance low.
-The epoch's `minDifficulty` exists only to cap how many submissions the chain processes.
+**Self-chosen difficulty.** The miner picks `d` before hashing, because `d` is part of `msg`. A hash
+of that job meets difficulty `d` with probability `1/d` and earns `d` work, so the expected credit per
+hash is 1 whatever `d` is. Large miners pick a high `d` and submit rarely; small miners pick a low `d`
+and submit often enough to keep variance low. The epoch's `minDifficulty` exists only to cap how many
+submissions the chain processes. (This only holds because `d` is committed in the header: with v1
+headers a miner could pick the largest `d` a found hit allows, earning about `1 + ln(2^128 / dmin)` per
+hash instead of 1.)
 
 ## 4. Epochs, challenge, difficulty floor
 
@@ -90,8 +98,8 @@ The epoch's `minDifficulty` exists only to cap how many submissions the chain pr
     `entropy = keccak256(abi.encode(entropy, keccak256(header ‖ nonce), hit))`.
   - The parent block hash means nobody can compute the challenge before the opening block is built
     (finding F-1).
-  - `EpochOpened(epoch, challenge, minDifficulty, entropy, parentBlockHash)` logs every input, so
-    anyone can re-derive the challenge.
+  - `EpochOpened(epoch, challenge, minDifficulty, entropy, parentBlockHash, hashrate, reward)` logs
+    every input, so anyone can re-derive the challenge and the epoch's reward tier.
 - An epoch that was never opened (no activity, or before a late first opening) cannot be mined, and
   its emission is never minted.
 - Domain bounds (Autolykos v2 uses 31-bit values): `2^16 ≤ tableSize ≤ 2^31 − 1`, `epoch ≤ 2^31 − 1`.

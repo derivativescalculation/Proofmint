@@ -1,5 +1,9 @@
 # ProofMint — Step 1 Security Review (mining protocol)
 
+> **Correction (2026-12-09).** Q1 below concluded that a self-chosen difficulty cannot increase expected reward.
+> That holds only if the difficulty is fixed before hashing, and the v1 job header did not commit to it
+> (AUDIT_REPORT_2026-12-09, C-1/C-2). Fixed in job format v2 (D-022): the header now includes the difficulty.
+
 Scope: `contracts/src/ProofMining.sol`, `contracts/src/lib/Autolykos2.sol`, `contracts/src/ProofToken.sol`,
 `miner/proofminer/*` (including `kernels/autolykos2.cl`), `reference/audit.py`, `docs/ARCHITECTURE.md`,
 `spec/PROTOCOL.md`. Baseline reviewed: commit `247eeab`. Date: 2026-12-08.
