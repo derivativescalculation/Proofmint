@@ -236,7 +236,8 @@ def test_web_app_end_to_end(chain):
         await b.call("Emulation.clearDeviceMetricsOverride")
         await b.goto("mine")
         page = await b.js("({dl: [...document.querySelectorAll('main a')].find(a => a.innerText.startsWith('Download'))?.href, faq: document.querySelectorAll('.faq details').length})")
-        assert page["dl"] == "https://github.com/derivativescalculation/Proofmint/releases/latest" and page["faq"] == 8, page
+        assert page["dl"].startswith("https://github.com/derivativescalculation/Proofmint/releases/download/") and page["dl"].endswith(".zip"), page
+        assert page["faq"] == 9, page
         # miner dashboard: stat strip, chart, rigs and every tab
         await b.goto(f"miner/{ALI}")
         await asyncio.sleep(0.3)

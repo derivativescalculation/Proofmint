@@ -16,3 +16,6 @@ docs/
 tests/
 vectors/
 wallet/
+.claude/
+dist/
+build/

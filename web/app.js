@@ -261,6 +261,18 @@
       .concat(c.tiers.map((t) => `${tok(t.reward, 0)} from ${rate(t.hashrate)}`));
     return parts.join(", ");
   }
+  // Earlier deployments that are immutable and still callable, but are not ProofMint. Never list the live one.
+  const RETIRED = [
+    { name: "v1", mining: "0x482601DC3B0f69837CEDDaE374ea68A6Bb56Dd24", token: "0x77aC458C5a0Ec8F7186f606c8bae7BE508aad7C9" },
+    { name: "v2", mining: "0xB641f0Dc5bb0672843F9e4a24fcf5827944D16CC", token: "0x4E189932E1415b6C6280a1071a11DB06604c8842" },
+  ];
+  const retiredNote = () => {
+    const c = st.cfg, live = String(c.contracts.ProofMining).toLowerCase();
+    const old = RETIRED.filter((r) => r.mining.toLowerCase() !== live);
+    if (c.chainId !== 56 || !old.length) return "";
+    return `<div class="notice"><b>The only ${sym()} token is <span class="mono">${esc(short(c.contracts.ProofToken))}</span></b>
+      <span>Earlier deployments (${old.map((r) => `token <span class="mono">${esc(short(r.token))}</span>`).join(", ")}) are retired. They still exist on-chain, but anything mined or traded there is not ${sym()}.</span></div>`;
+  };
   const CHECK = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12.5 10 17 19 7"/></svg>';
   const clockHtml = (until) => {
     const units = until - chainNow() >= 86400 ? [["d", "days"], ["h", "hrs"], ["m", "min"], ["s", "sec"]] : [["h", "hrs"], ["m", "min"], ["s", "sec"]];
@@ -320,12 +332,13 @@
       <div>
         <p class="eyebrow"><i class="dot ${n.started ? "live" : "off"}"></i>${n.started ? `Live on ${{ 56: "BNB Chain", 97: "BSC Testnet" }[c.chainId] || `chain ${c.chainId}`}` : `Mining opens ${esc(opens)} UTC`}</p>
         <h1><span class="nw">GPU proof-of-work,</span><br><em class="nw">settled on-chain.</em></h1>
-        <p class="lede">Mine ${s} with your own GPU. The contract verifies every proof, and every epoch's reward is split by verified work. No pool or operator sits in between.</p>
+        <p class="lede">Mine ${s} with your own GPU. A contract on BNB Smart Chain verifies every proof and splits each epoch's reward by verified work. No pool or operator sits in between.</p>
         <div class="cta"><a class="btn primary lg" href="#/mine">Start mining <span class="arrow">→</span></a><a class="btn lg ghost" href="#/explorer">Explore proofs</a></div>
         <div class="trust">
           ${verified ? `<a href="${verified}" target="_blank" rel="noopener">${CHECK}Source verified</a>` : ""}
           <span>${CHECK}Immutable, no admin keys</span>
           <a href="https://github.com/derivativescalculation/Proofmint" target="_blank" rel="noopener">${CHECK}Open source</a>
+          <a class="caution" href="#/risks">Not externally audited</a>
         </div>
       </div>
       <div class="epoch-card">
@@ -341,9 +354,10 @@
         </dl>
         <p class="card-note">${c.tiers && c.tiers.length
           ? `Each ${dur(L)} epoch's reward is shared by all miners by verified work. It grows with network hashrate: ${emissionRule(c)}. Mining ends when the ${compact(Number(E.formatUnits(c.maxSupply || c.cap)))} cap is reached.`
-          : `Every ${dur(L)}, ${tok(n.currentEpochReward || c.initialEpochReward, 0)} ${s} is shared by all miners by verified work. It halves every ${Number(c.halvingInterval).toLocaleString("en-US")} epochs.`}${c.miningFeeBps ? ` Miners receive ${100 - c.miningFeeBps / 100}%; ${c.miningFeeBps / 100}% goes to the treasury.` : ""}</p>
+          : `Every ${dur(L)}, ${tok(n.currentEpochReward || c.initialEpochReward, 0)} ${s} is shared by all miners by verified work. It halves every ${Number(c.halvingInterval).toLocaleString("en-US")} epochs.`}${c.miningFeeBps ? ` Miners receive ${100 - c.miningFeeBps / 100}%; ${c.miningFeeBps / 100}% is minted to the project's fee wallet.` : ""}</p>
       </div>
     </section>
+    ${retiredNote()}
     <section class="ribbon">
       ${stat("Network hashrate", hs(n.hashrateEstimate24), "24-epoch average")}
       ${stat("Proofs inscribed", compact(n.proofCount), "verified by the contract")}
@@ -355,7 +369,7 @@
     h += `<section class="section"><div class="section-h"><h2>Latest inscriptions</h2><a href="#/explorer/proofs">All proofs →</a></div>${ledgerHtml(proofs)}</section>`;
     h += `<section class="section"><div class="section-h"><h2>How it works</h2><a href="#/mine">Mining guide →</a></div>
       <div class="how">
-        <div><span class="n">01 · HASH</span><h3>Your GPU does the work</h3><p>The miner runs Autolykos v2, a memory-hard algorithm, against the current epoch's on-chain challenge.</p></div>
+        <div><span class="n">01 · HASH</span><h3>Your GPU does the work</h3><p>The miner runs Autolykos v2, a memory-hard algorithm, against the current epoch's on-chain challenge. This is ProofMint's own competition: you are not mining BNB, and BNB Chain's consensus is unchanged.</p></div>
         <div><span class="n">02 · PROVE</span><h3>The chain checks it</h3><p>Every solution is verified by the contract before it counts. Accepted proofs are inscribed on-chain with their hash.</p></div>
         <div><span class="n">03 · CLAIM</span><h3>Rewards settle each epoch</h3><p>Every ${dur(L)} the epoch's reward is split by verified work${c.tiers && c.tiers.length ? ", and the reward grows as more miners join" : ""}. Take it as ${s} or as tradeable mining lots.</p></div>
       </div></section>`;
@@ -392,7 +406,7 @@
         [`<a href="#/epoch/${e.epoch}">${e.epoch.toLocaleString("en-US")}</a>`, e.proofs, e.miners, compact(e.work), hs(e.hashrateEstimate)]), "No epochs yet");
     }
     return `${head("Explorer", "Every epoch, proof and miner, read from the chain.", "", "Ledger")}
-      <form class="search" id="search"><div class="input"><input name="q" placeholder="Search epoch, address or lot #id" autocomplete="off" spellcheck="false"></div><button class="btn">Search</button></form>
+      <form class="search" id="search"><div class="input"><input name="q" aria-label="Search epoch, address or lot" placeholder="Search epoch, address or lot #id" autocomplete="off" spellcheck="false"></div><button class="btn">Search</button></form>
       ${tabs}${panel(null, body)}`;
   }
   const proofTable = (ps) => table(["Proof", "Epoch", "Miner", ">Difficulty", ">Tip", "Tx", ">Age"], ps.map((p) =>
@@ -452,12 +466,12 @@
     let body;
     if (tab === "proofs") body = proofTable(m.proofs);
     else if (tab === "payouts") body = table(["Epoch", ">Amount", "Tx", ">Age"], m.claims.slice().reverse().map((c) =>
-      [`<a href="#/epoch/${esc(c.epoch)}">${esc(c.epoch)}</a>`, P(c.amount), tx(c.tx), when(c.ts)]), "No payouts yet. The miner claims finished epochs automatically.");
+      [`<a href="#/epoch/${esc(c.epoch)}">${esc(c.epoch)}</a>`, P(c.amount), tx(c.tx), when(c.ts)]), "No payouts yet.");
     else if (tab === "lots") body = table(["Event", "Lot", ">Amount", "Tx", ">Age"], (m.lots ? m.lots.events : []).slice().reverse().map((e) =>
       [esc({ Credited: "Credited", LotIssued: "Lot issued", Withdrawn: "Withdrawn" }[e.event] || e.event), e.id !== undefined ? `<a href="#/lot/${esc(e.id)}">#${esc(e.id)}</a>` : "—",
        e.amount !== undefined ? P(e.amount) : "—", tx(e.tx), when(e.ts)]), "No lot activity yet");
     else body = table(["Rig (gas wallet)", ">Hashrate · 24 h", ">Proofs · 24 h", ">All proofs", ">Last proof", "Status"], d.rigs.map((r) =>
-      [addr(r.address), hs(r.hashrate24h), r.proofs24h, r.proofs, when(r.lastProof), `<span class="tag${r.active ? " live" : ""}">${r.active ? '<span class="dot live"></span>online' : "idle"}</span>`]),
+      [explorerBase() ? `<a class="addr" href="${explorerBase()}/address/${esc(r.address)}" target="_blank" rel="noopener" title="${esc(r.address)}">${esc(short(r.address))}</a>` : esc(short(r.address)), hs(r.hashrate24h), r.proofs24h, r.proofs, when(r.lastProof), `<span class="tag${r.active ? " live" : ""}">${r.active ? '<span class="dot live"></span>online' : "idle"}</span>`]),
       "No rigs yet. Each gas wallet that submits proofs for this address shows up here.");
     return `${head(`<span class="mono" style="font-size:18px">${esc(m.address)}</span> ${copyBtn(m.address)}`, me ? '<a href="#/portfolio">Your address</a>' : "", "", "Miner")}
       ${cards}
@@ -467,7 +481,14 @@
   }
 
   async function lotPage(id) {
-    const l = await api(`lots/${encodeURIComponent(id)}`);
+    let l;
+    try {
+      l = await api(`lots/${encodeURIComponent(id)}`);
+    } catch (e) {
+      if (/not found/i.test(e.message)) return `<div class="panel center"><h1>Lot #${esc(id)} does not exist</h1><p>No lot with this number has been issued.</p><a class="btn" href="#/trade/lots">Lot market</a></div>`;
+      throw e;
+    }
+    if (!l.miner || l.miner === E.ZeroAddress) return `<div class="panel center"><h1>Lot #${esc(id)} does not exist</h1><p>No lot with this number has been issued.</p><a class="btn" href="#/trade/lots">Lot market</a></div>`;
     const kind = (h) => (h.from !== undefined ? (h.from === E.ZeroAddress ? "Minted" : h.to === E.ZeroAddress ? "Burned" : "Transfer") : h.entitlementStart !== undefined ? "Issued" : "Redeemed");
     return `${head(`Lot #${esc(l.id)}`, "", l.redeemed ? '<span class="tag">Redeemed</span>' : '<span class="tag live">Backed</span>', "Mining lot")}
       <div class="cols wide-left"><div class="stack">
@@ -724,7 +745,7 @@
         </div>
         <div class="ms-why">
           <h2>Why wait?</h2>
-          <p>Trading opens ${days} days after mining starts, so the first rewards spread across many miners before any price forms.</p>
+          <p>This site's trading pages open ${days} days after mining starts, so the first rewards spread across many miners before any price forms. The market contracts themselves have no time lock and ${sym()} can be transferred once claimed, so trades may happen elsewhere earlier. Early prices can be thin and volatile.</p>
           <ul>
             <li><b>Mining opens</b><span>${at(c.genesis)}</span></li>
             <li><b>Marketplace opens</b><span>${at(c.marketOpensAt)}</span></li>
@@ -774,7 +795,7 @@
           [`<a href="#/lot/${esc(l.lotId)}">#${esc(l.lotId)}</a>`, `${tok(l.price, 4, decOf(l.quote))} <span class="faint">${quoteSym(l.quote)}</span>`, `<span class="muted">${perProof(l.price, l.quote)}</span>`, addr(l.seller),
            `<div class="r">${isMe(l.seller) ? `<button class="btn xs ghost" data-act="cancelListing" data-id="${esc(l.lotId)}">Cancel</button>`
              : `<button class="btn xs buy" data-act="buyListing" data-id="${esc(l.lotId)}" data-quote="${esc(l.quote)}" data-price="${esc(l.price)}">Buy</button>`}</div>`]), "No lots for sale right now."),
-          `<span class="more">1 lot = ${tok(L)} ${s}</span>`)}
+          `<span class="more">1 lot = ${tok(L)} ${s} · buyers pay +${(st.cfg.lotTakerFeeBps || 0) / 100}% fee</span>`)}
         ${panel("Buy requests", table([">Price / lot", `>Per ${s}`, ">Wanted", "Buyer", ""], bids.map((b) =>
           [`${tok(b.price, 4, decOf(b.quote))} <span class="faint">${quoteSym(b.quote)}</span>`, `<span class="muted">${perProof(b.price, b.quote)}</span>`, esc(b.remaining), addr(b.bidder),
            `<div class="r">${isMe(b.bidder) ? `<button class="btn xs ghost" data-act="cancelBid" data-id="${esc(b.bidId)}">Cancel</button>` : ""}</div>`]), "Nobody is bidding for lots yet."))}
@@ -844,6 +865,7 @@
   }
 
   // ------------------------------------------------------------------------------------------- mine
+  const TUTORIAL = null; // { src: "media/tutorial.mp4", poster: "media/tutorial-poster.jpg", caption: "…" } once published
   const REL = {
     version: "1.0.0", size: "32.7 MB",
     zip: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.0/ProofMint-Miner-1.0.0-windows-x64.zip",
@@ -856,12 +878,13 @@
   const FAQ = (c) => [
     ["When does mining start?", `${new Date(c.genesis * 1000).toUTCString().replace("GMT", "UTC")}. Start the miner any time before; it waits and begins by itself.`],
     ["How much do I earn?", `Each hour's reward is shared by everyone mining, in proportion to verified work: ${emissionRule(c)}. Miners receive ${c.miningFeeBps ? 100 - c.miningFeeBps / 100 : 100}%. Nothing is guaranteed; use the estimate above.`],
-    ["Do I need BNB?", "A little, in the miner's gas wallet: about 0.00006 BNB per proof and 0.00002 BNB per claim. Your payout wallet needs none."],
-    ["Where do rewards go?", "To your payout address. The miner claims them every few hours. Withdraw them as PROOF on Portfolio, or keep them as mining lots (NFTs worth 10 PROOF each)."],
+    ["Do I need BNB?", "A little in the miner's gas wallet: about 0.00006 BNB per proof and 0.00002 BNB per claim. Your payout wallet needs a little BNB only when you withdraw, issue lots or trade (about $0.01 each)."],
+    ["Where do rewards go?", "They are credited to your payout address on the ProofMint contracts; the miner claims them every few hours. On Portfolio, connect that wallet and withdraw them as PROOF or issue mining lots (NFTs worth 10 PROOF each). Only the payout address can move them, so it must be a wallet you can sign with, not an exchange deposit address."],
+    ["Is this BNB mining?", "No. ProofMint is its own proof-of-work competition. BNB Chain's consensus is unchanged; a contract on BNB Smart Chain verifies your GPU's proofs and pays PROOF."],
     ["When can I trade?", c.marketOpensAt ? `The marketplace opens ${new Date(c.marketOpensAt * 1000).toUTCString().replace("GMT", "UTC")}, a week after mining starts.` : "Now, on the Trade page."],
-    ["Which GPUs work?", "A GPU with 4 GB of memory or more and an OpenCL driver (current NVIDIA, AMD or Intel drivers include one). Tested so far on an NVIDIA GTX 1660 SUPER. The miner checks memory before it starts."],
+    ["Which GPUs work?", "Tested: NVIDIA GTX 1660 SUPER on Windows. Expected to work but untested: other NVIDIA, AMD and Intel GPUs with OpenCL and 4 GB or more, multi-GPU rigs and Linux. The miner checks its GPU results against a CPU reference every epoch and stops if they don't match."],
     ["My antivirus warns about the miner", "The build is not code-signed yet, and GPU miners are often flagged. The source is public; check the download's SHA-256 against the release."],
-    ["Is the gas wallet safe?", "Its key stays in proofminer-gas-wallet.env next to the program and is never sent anywhere. Keep only a little BNB on it and never share the file. Rewards never go to it."],
+    ["Is the gas wallet safe?", "Its private key is stored unencrypted in proofminer-gas-wallet.env next to the program and is never sent anywhere. Anyone with that file can spend its BNB, so keep only a little BNB there, never share the file, and use one gas wallet per PC. Rewards never go to it."],
   ];
 
   async function mine() {
@@ -880,43 +903,42 @@ pip install -r miner/requirements.txt
 export PYTHONPATH="$PWD:$PWD/miner"
 python -m proofminer selftest    <span class="c"># GPU must match the reference</span>
 python -m proofminer.app         <span class="c"># same setup as the Windows app</span>`;
+    const cmdPanel = `${panel("Command line", `<div class="panel-b"><div class="cmd">
+            <input type="radio" name="cmdos" id="cmd-win" checked><label for="cmd-win">Windows · PowerShell</label>
+            <input type="radio" name="cmdos" id="cmd-lin"><label for="cmd-lin">Linux · from source</label>
+            <div class="cmd-win">${code(win)}<p class="faint">Downloads from GitHub, checks the SHA-256, unzips and starts the miner.</p></div>
+            <div class="cmd-lin">${code(lin)}<p class="faint">Linux runs from source and has not been tested on Linux hardware yet.</p></div>
+          </div></div>`, '<span class="faint" style="font-size:12.5px">No browser download needed</span>')}`;
     return `${head(`Mine ${sym()}`, `Your GPU, every proof verified on-chain. ${opens}`, "", "Get started")}
       ${c.notice ? `<div class="panel panel-b mt" style="margin:-4px 0 16px;color:var(--warn);font-size:13px">${esc(c.notice)} Mining this deployment costs gas and earns no reward of value.</div>` : ""}
       <div class="mine-hero">
         <section class="dl-card">
           <div class="dl-meta"><span class="tag">Windows 10 / 11 · x64</span><span class="faint mono">v${REL.version} · ${REL.size}</span></div>
           <h2>ProofMint Miner</h2>
-          <p>One file. No setup tools. Needs a GPU with 4 GB+ memory.</p>
+          <p>One file. No setup tools. Needs a GPU with 4 GB+ memory. Tested on an NVIDIA GTX 1660 SUPER; other GPUs are untested.</p>
           <a class="btn primary lg block" href="${REL.zip}" download>Download for Windows <span class="arrow">↓</span></a>
           <div class="dl-links">${ext(REL.page, "Release notes")}${ext(REL.repo, "Source code")}${ext(REL.guide, "Full guide")}</div>
           <div class="sha"><span>SHA-256</span><code title="${REL.sha256}">${REL.sha256.slice(0, 12)}…${REL.sha256.slice(-8)}</code>${copyBtn(REL.sha256)}</div>
         </section>
-        <section class="video-card">
-          <video controls playsinline preload="metadata" poster="media/tutorial-poster.jpg"><source src="media/tutorial.mp4" type="video/mp4"></video>
-          <div class="video-cap"><b>Setup walkthrough</b><span class="faint">Download, payout address, gas wallet, mining, automatic claims</span></div>
-        </section>
+        ${TUTORIAL ? `<section class="video-card">
+          <video controls playsinline preload="metadata" poster="${TUTORIAL.poster}"><source src="${TUTORIAL.src}" type="video/mp4"></video>
+          <div class="video-cap"><b>Setup walkthrough</b><span class="faint">${TUTORIAL.caption}</span></div>
+        </section>` : `<div class="cmd-side">${cmdPanel}</div>`}
       </div>
+      ${TUTORIAL ? `<div class="mt">${cmdPanel}</div>` : ""}
       <div class="steps3">
         <div><b>1</b><h3>Run the miner</h3><p>Unzip and open ProofMint-Miner.exe.</p></div>
-        <div><b>2</b><h3>Paste your payout address</h3><p>Your own wallet. Rewards go there; it needs no BNB.</p></div>
+        <div><b>2</b><h3>Paste your payout address</h3><p>A wallet you control (MetaMask, Trust…), never an exchange address. Rewards are credited to it.</p></div>
         <div><b>3</b><h3>Fund the gas wallet</h3><p>Send about 0.005 BNB to the address it shows. Mining and claims then run by themselves.</p></div>
-      </div>
-      <div class="mt">
-      ${panel("Command line", `<div class="panel-b"><div class="cmd">
-            <input type="radio" name="cmdos" id="cmd-win" checked><label for="cmd-win">Windows · PowerShell</label>
-            <input type="radio" name="cmdos" id="cmd-lin"><label for="cmd-lin">Linux · from source</label>
-            <div class="cmd-win">${code(win)}<p class="faint">Downloads from GitHub, checks the SHA-256, unzips and starts the miner.</p></div>
-            <div class="cmd-lin">${code(lin)}<p class="faint">Linux runs from source and has not been tested on Linux hardware yet.</p></div>
-          </div></div>`, '<span class="faint" style="font-size:12.5px">No browser download needed</span>')}
       </div>
       <div class="cols mt">
         ${panel("Estimate", `<form data-form="profit" class="panel-b">
-            <div class="grid2">${field("Hashrate", inp("hashrate_mhs", 'inputmode="decimal" value="45"', "MH/s"))}${field(`${sym()} price`, inp("proof_usd", 'inputmode="decimal" value="0"', "$"))}</div>
+            <div class="grid2">${field("Hashrate", inp("hashrate_mhs", 'inputmode="decimal" type="number" min="0" step="any" value="45" required', "MH/s"))}${field(`${sym()} price`, inp("proof_usd", 'inputmode="decimal" type="number" min="0" step="any" value="0"', "$"))}</div>
             <input type="hidden" name="power_w" value="0"><input type="hidden" name="kwh_usd" value="0">
-            <div class="grid2">${field("BNB price", inp("bnb_usd", 'inputmode="decimal" value="600"', "$"))}${field("Proofs per epoch", inp("submissions_per_epoch", 'inputmode="decimal" value="2"', "tx"), '<span class="faint">fewer = less gas</span>')}</div>
+            <div class="grid2">${field("BNB price", inp("bnb_usd", 'inputmode="decimal" type="number" min="0" step="any" value="600"', "$"))}${field("Proofs per epoch", inp("submissions_per_epoch", 'inputmode="decimal" type="number" min="1" step="1" value="2"', "tx"), '<span class="faint">fewer = less gas</span>')}</div>
             <div class="summary" id="profit"></div><button class="btn block">Estimate</button></form>`)}
         ${panel("Questions", `<div class="panel-b faq">${FAQ(c).map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("")}
-            <form data-form="assist" class="ask"><div class="inline"><div class="input" style="flex:1"><input name="question" placeholder="Still stuck? Ask about your setup or an error" autocomplete="off"></div><button class="btn">Ask</button></div><div id="assist"></div></form></div>`)}
+            <form data-form="assist" class="ask"><div class="inline"><div class="input" style="flex:1"><input name="question" aria-label="Ask the mining assistant" placeholder="Still stuck? Ask about your setup or an error (never paste keys)" autocomplete="off"></div><button class="btn">Ask</button></div><div id="assist"></div></form></div>`)}
       </div>`;
   }
 
@@ -925,9 +947,14 @@ python -m proofminer.app         <span class="c"># same setup as the Windows app
     return `${head("Risks", "Read before you mine or trade")}
       ${panel(null, `<div class="panel-b steps">
         ${li("Smart contracts", "The contracts are immutable and have no admin keys, so nobody can change, pause or upgrade them. That includes fixing a bug. They are open source and source-verified, and they have been tested extensively. They have not had an external security audit.")}
-        ${li("Mining costs", "Mining uses electricity and pays BNB gas for every proof. Rewards depend on total network hashrate and are not guaranteed to cover costs.")}
-        ${li("Market value", `${sym()} has no guaranteed price. Marketplace prices are set by users.`)}
-        ${li("Your keys", "Connecting a wallet only shares your address, and every transaction asks you first. Never share your seed phrase or private key with anyone, including this site.")}
+        ${li("Retired deployments", `Two earlier deployments were retired before launch and still exist on-chain, including tokens also named ${sym()}. Only the token listed on this site's overview is ProofMint ${sym()}.`)}
+        ${li("Mining costs", "Mining uses electricity and pays BNB gas for every proof. Rewards depend on total network hashrate and are not guaranteed to cover costs. Estimates on this site are not promises.")}
+        ${li("Market value and liquidity", `${sym()} and mining lots have no guaranteed price. Trading is peer to peer with no market maker: there may be no buyer or seller at any price. Lots can trade above or below their ${sym()} value.`)}
+        ${li("Miner software", "The Windows miner is open source but not code-signed. It has been tested on an NVIDIA GTX 1660 SUPER; other GPUs, multi-GPU rigs and Linux are untested.")}
+        ${li("Gas wallet", "The miner keeps its gas wallet's private key in a plain file next to the program. Anyone with that file can spend its BNB. Keep only a little BNB there and never share the file.")}
+        ${li("Payout wallet", "Use a wallet you control and can sign with, never an exchange deposit address. Rewards are credited to that address on the contracts and can only be moved by it.")}
+        ${li("Fee wallet", "The 2% mining fee is minted to a single team-controlled wallet, not to the timelocked Treasury contract.")}
+        ${li("Your keys", "Connecting a wallet only shares your address, and every transaction asks you first. Never share your seed phrase or private key with anyone, including this site and its assistant.")}
       </div>`)}`;
   }
 
@@ -1026,6 +1053,16 @@ python -m proofminer.app         <span class="c"># same setup as the Windows app
       const perProof = (v) => (!v ? "—" : v < 1e-6 ? "< $0.000001" : `$${Number(Number(v).toPrecision(2)).toLocaleString("en-US", { maximumSignificantDigits: 2 })}`);
       const price = Number(f.proof_usd.value) || 0;
       const cost = p.gas_usd_per_day; // on-chain costs only; electricity is the miner's own business
+      const caveat = `<div class="muted" style="display:block;font-size:12px">${esc(p.assumptions || "Excludes electricity and hardware. Assumes today's network hashrate and gas price. Not guaranteed.")}</div>`;
+      if (p.estimate_available === false) {
+        const ex = p.example || {};
+        $("#profit").innerHTML = `<div class="est-hero"><span>No network data yet</span>
+            <b style="font-size:18px">Your share = your hashrate ÷ network hashrate</b></div>
+          ${ex.network_hashrate ? `<div><span>Example: network at ${hs(ex.network_hashrate).replace(/<[^>]+>/g, "")}</span><b>${Number(ex.proof_per_day || 0).toLocaleString("en-US", { maximumFractionDigits: 1 })} ${sym()} / day</b></div>
+          <div><span>Your share in that example</span><b>${(Number(ex.share || 0) * 100).toFixed(2)}%</b></div>` : ""}
+          <div><span>Gas for proofs / day</span><b>${usd(p.gas_usd_per_day)}</b></div>${caveat}`;
+        return "stay";
+      }
       $("#profit").innerHTML = `<div class="est-hero"><span>You'd mine</span>
           <b>${Number(p.proof_per_day).toLocaleString("en-US", { maximumFractionDigits: p.proof_per_day < 10 ? 4 : 0 })} ${sym()}</b>
           <span>per day${p.mining_fee_bps ? `, after the ${p.mining_fee_bps / 100}% fee` : ""}</span></div>
@@ -1036,7 +1073,7 @@ python -m proofminer.app         <span class="c"># same setup as the Windows app
           ? `<div><span>Value / day</span><b>${usd(p.revenue_usd_per_day)}</b></div>
              <div><span>Profit / day, before electricity</span><b class="${p.profit_usd_per_day >= 0 ? "up" : "down"}">${usd(p.profit_usd_per_day)}</b></div>`
           : `<div class="muted" style="display:block">Enter a ${sym()} price to see profit.</div>`}
-        ${!p.network_hashrate ? `<div class="muted" style="display:block">Early on, the reward is split between fewer miners. Your share falls as more join.</div>` : ""}`;
+        ${caveat}`;
       return "stay";
     },
     async assist(f) {

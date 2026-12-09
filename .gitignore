@@ -29,3 +29,4 @@ wallet/test/dev-wallet.js
 build/
 dist/
 deployments/fork-rehearsal-anvil*.log
+.claude/
