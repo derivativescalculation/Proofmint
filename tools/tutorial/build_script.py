@@ -1,6 +1,7 @@
 """Builds the walkthrough scene script from real captures.
 
-    python tools/tutorial/build_script.py --shots DIR --log RUN.log --version 1.0.1 --opens "13 Dec 2026, 02:39 UTC" --out script.json
+    python tools/tutorial/build_script.py --shots DIR --log RUN.log --version 1.0.6 --out script.json
+    (before launch, add --opens "13 Dec 2026, 02:39 UTC" to show the opening time on the end card)
 
 DIR holds mine.png, dashboard.png and rects.json from capture.mjs (screenshots at 2x, CSS width 1440).
 RUN.log is the packaged miner's own console output from a real run. Lines are selected from it, never written.
@@ -65,7 +66,7 @@ def main() -> None:
     ap.add_argument("--shots", type=Path, required=True)
     ap.add_argument("--log", type=Path, required=True)
     ap.add_argument("--version", required=True)
-    ap.add_argument("--opens", required=True)
+    ap.add_argument("--opens", default="")
     ap.add_argument("--site", default="proofmint.io")
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
@@ -188,8 +189,8 @@ def main() -> None:
         t += 10.0
     # 6. end card
     scenes.append({"id": "end", "kind": "end", "start": t, "end": t + 6.5, "title": "Start mining", "url": f"{a.site}/#/mine",
-                   "sub": f"Mining opens {a.opens}",
-                   "small": f"Footage: ProofMint Miner {a.version} running on a local fork of BNB Smart Chain before launch."})
+                   "sub": f"Mining opens {a.opens}" if a.opens else "Mining is open on BNB Smart Chain",
+                   "small": f"Footage: ProofMint Miner {a.version} running on a local fork of BNB Smart Chain (test BNB, no real funds)."})
     script = {"duration": round(t + 6.5, 2), "scenes": scenes, "captions": captions, "rings": rings, "cursor": cursor}
     a.out.write_text(json.dumps(script, indent=1))
     print(f"{a.out}: {script['duration']} s, {len(con)} console lines")

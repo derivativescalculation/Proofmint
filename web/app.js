@@ -442,7 +442,7 @@
     const cards = `<div class="mcards">
       ${card("Unclaimed", P(d.unclaimed), d.unclaimedEpochs ? `${d.unclaimedEpochs} epoch${d.unclaimedEpochs > 1 ? "s" : ""} ready${me ? ' · <a href="#/portfolio">claim</a>' : ""}` : "pending payout")}
       ${d.hashrate1h > 0 ? card("Hashrate · 1 h", hs(d.hashrate1h), '<span class="dot live"></span> updates live')
-        : card("Hashrate · 1 h", "—", online ? "between proofs · rates come from proofs on-chain, see the 24 h rate" : "no proofs in the last hour")}
+        : card("Hashrate · 1 h", "—", online ? "between proofs · see the 24 h rate" : "no proofs in the last hour")}
       ${card("Proofs · 24 h", d.proofs24h.toLocaleString("en-US"), `${pct(d.share24h)} of network work`)}
       ${card("Earnings · 24 h", P(d.estPerDay, 0), "at current share")}</div>`;
     const kv = (rows) => `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
@@ -885,7 +885,7 @@
   }
 
   // ------------------------------------------------------------------------------------------- mine
-  const TUTORIAL = { src: "media/tutorial.mp4", poster: "media/tutorial-poster.jpg", caption: "Download, payout address, gas wallet, mining and automatic claims · 1 min" };
+  const TUTORIAL = { src: "media/tutorial.mp4?v=106", poster: "media/tutorial-poster.jpg?v=106", caption: "Download, payout address, gas wallet, mining and automatic claims · 1 min" };
   const REL = {
     version: "1.0.6", size: "32.8 MB",
     zip: "https://github.com/derivativescalculation/Proofmint/releases/download/v1.0.6/ProofMint-Miner-1.0.6-windows-x64.zip",

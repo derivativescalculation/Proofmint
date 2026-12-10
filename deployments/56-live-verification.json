@@ -1,10 +1,10 @@
 {
-  "verifiedAt": "2026-12-09T14:17:01Z",
+  "verifiedAt": "2026-12-10T03:26:30Z",
   "chainId": 56,
   "rpc": "https://bsc-dataseed.bnbchain.org",
-  "site": "https://proofmint-web-production.up.railway.app",
+  "site": "https://proofmint.io",
   "system": "deployments\\56-system.json",
-  "block": 138353200,
+  "block": 138458429,
   "result": "OK",
   "checks": [
     {
