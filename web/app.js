@@ -72,6 +72,7 @@
   const ICON = {
     copy: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>',
     ext: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+    x: '<svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>',
   };
   const explorerBase = () => ({ 56: "https://bscscan.com", 97: "https://testnet.bscscan.com" }[st.cfg?.chainId]);
   const addr = (a) => (a ? `<a class="addr" href="#/miner/${esc(a)}" title="${esc(a)}">${esc(short(a))}</a>` : "—");
@@ -452,6 +453,11 @@
               ["Total claimed", P(d.claimedTotal)], ["Wallet balance", P(m.proofBalance)],
               ...(m.lots ? [["Lots held", m.lots.held], ["Lot entitlement", P(m.lots.entitlement)]] : [])])}</div>`;
     const base = `#/miner/${esc(m.address)}`;
+    const brag = d.proofs24h > 0
+      ? `Mining $PROOF on BNB Chain with my GPU: ${d.proofs24h.toLocaleString("en-US")} proof${d.proofs24h === 1 ? "" : "s"} in the last 24 h.`
+      : "Mining $PROOF on BNB Chain with my GPU.";
+    const share = `https://x.com/intent/tweet?text=${encodeURIComponent(brag)}&url=${encodeURIComponent(`${location.origin}/#/miner/${m.address}`)}&via=${XT.handle}`;
+    const shareBtn = `<a class="btn sm" href="${esc(share)}" target="_blank" rel="noopener">${ICON.x}Share my stats</a>`;
     const pills = `<div class="pills">${[["rigs", "Rigs"], ["proofs", "Proofs"], ["payouts", "Payouts"], ["lots", "Lots"]].map(([k, l]) =>
       `<a href="${base}${k === "rigs" ? "" : "/" + k}" class="${tab === k ? "on" : ""}">${l}</a>`).join("")}</div>`;
     let body;
@@ -464,7 +470,7 @@
     else body = table(["Rig (gas wallet)", ">Hashrate · 24 h", ">Proofs · 24 h", ">All proofs", ">Last proof", "Status"], d.rigs.map((r) =>
       [explorerBase() ? `<a class="addr" href="${explorerBase()}/address/${esc(r.address)}" target="_blank" rel="noopener" title="${esc(r.address)}">${esc(short(r.address))}</a>` : esc(short(r.address)), hs(r.hashrate24h), r.proofs24h, r.proofs, when(r.lastProof), `<span class="tag${r.active ? " live" : ""}">${r.active ? '<span class="dot live"></span>online' : "idle"}</span>`]),
       "No rigs yet. Each gas wallet that submits proofs for this address shows up here.");
-    return `${head(`<span class="mono" style="font-size:18px">${esc(m.address)}</span> ${copyBtn(m.address)}`, me ? '<a href="#/portfolio">Your address</a>' : "", "", "Miner")}
+    return `${head(`<span class="mono" style="font-size:18px">${esc(m.address)}</span> ${copyBtn(m.address)}`, me ? '<a href="#/portfolio">Your address</a>' : "", shareBtn, "Miner")}
       ${cards}
       <div class="mgrid">${panel("Mining status", status)}
       ${panel("Hashrate", minerChart(d.series, st.cfg), '<span class="faint mono" style="font-size:11px">LAST 24 EPOCHS · FROM VERIFIED PROOFS</span>')}</div>
@@ -884,6 +890,43 @@
         : `<div class="acts"><button class="btn xs" data-act="redeem" data-id="${id}">Redeem</button><button class="btn xs ghost" data-act="sendOpen" data-id="${id}">Send</button></div>`}</div>`;
   }
 
+  // ---------------------------------------------------------------------------------------- X tasks
+  // The download and the command line unlock after four steps on X. X offers no way to check them without its
+  // paid API, so opening a step counts as done (remembered in this browser). The GitHub release stays public.
+  const XT = { handle: "Proofmintio", tweet: "2130875994856628643" };
+  const X_TASKS = [
+    ["follow", "Follow @Proofmintio", "Follow", `https://x.com/intent/follow?screen_name=${XT.handle}`],
+    ["like", "Like the launch post", "Like", `https://x.com/intent/like?tweet_id=${XT.tweet}`],
+    ["repost", "Repost it", "Repost", `https://x.com/intent/retweet?tweet_id=${XT.tweet}`],
+    ["reply", "Reply to it", "Reply", `https://x.com/intent/tweet?in_reply_to=${XT.tweet}&text=${encodeURIComponent("Mining $PROOF with my GPU")}`],
+  ];
+  const xMem = new Set();
+  const xDone = () => {
+    try { JSON.parse(localStorage.getItem("pm.xtasks") || "[]").forEach((k) => xMem.add(k)); } catch {}
+    return xMem;
+  };
+  const xMark = (k) => {
+    const d = xDone().add(k);
+    try { localStorage.setItem("pm.xtasks", JSON.stringify([...d])); } catch {}
+  };
+  const xOpen = () => X_TASKS.every(([k]) => xDone().has(k));
+  const dlButton = () => `<a class="btn primary lg block" href="${REL.zip}" download>Download for Windows <span class="arrow">↓</span></a>`;
+  const xGate = () => {
+    if (xOpen()) return dlButton();
+    const d = xDone(), n = X_TASKS.filter(([k]) => d.has(k)).length;
+    return `<div class="xtasks"><div class="xt-h"><b>Join ProofMint on X to unlock the download</b><span class="faint mono">${n}/${X_TASKS.length}</span></div>
+      ${X_TASKS.map(([k, label, btn, href]) => `<div class="xt${d.has(k) ? " done" : ""}"><span class="xt-c">${d.has(k) ? "✓" : ""}</span><span class="xt-l">${label}</span>
+        <a class="btn xs${d.has(k) ? " ghost" : " primary"}" href="${esc(href)}" target="_blank" rel="noopener" data-xtask="${k}">${d.has(k) ? "Done" : btn}</a></div>`).join("")}
+      <button class="btn primary lg block" disabled>Download for Windows <span class="arrow">↓</span></button></div>`;
+  };
+  let xCmdFull = "";
+  const xCmd = () => xOpen() ? xCmdFull : `<p class="xt-lock">Complete the four steps on X to show the command.</p>`;
+  const xRefresh = () => {
+    const g = $("#xgate"), c = $("#xcmd");
+    if (g) g.innerHTML = xGate();
+    if (c) c.innerHTML = xCmd();
+  };
+
   // ------------------------------------------------------------------------------------------- mine
   const TUTORIAL = { src: "media/tutorial.mp4?v=106", poster: "media/tutorial-poster.jpg?v=106", caption: "Download, payout address, gas wallet, mining and automatic claims · 1 min" };
   const REL = {
@@ -923,12 +966,13 @@ pip install -r miner/requirements.txt
 export PYTHONPATH="$PWD:$PWD/miner"
 python -m proofminer selftest    <span class="c"># GPU must match the reference</span>
 python -m proofminer.app         <span class="c"># same setup as the Windows app</span>`;
-    const cmdPanel = `${panel("Command line", `<div class="panel-b"><div class="cmd">
+    xCmdFull = `<div class="cmd">
             <input type="radio" name="cmdos" id="cmd-win" checked><label for="cmd-win">Windows · PowerShell</label>
             <input type="radio" name="cmdos" id="cmd-lin"><label for="cmd-lin">Linux · from source</label>
             <div class="cmd-win">${code(win)}<p class="faint">Downloads from GitHub, checks the SHA-256, unzips and starts the miner.</p></div>
             <div class="cmd-lin">${code(lin)}<p class="faint">Linux runs from source and has not been tested on Linux hardware yet.</p></div>
-          </div></div>`, '<span class="faint" style="font-size:12.5px">No browser download needed</span>')}`;
+          </div>`;
+    const cmdPanel = `${panel("Command line", `<div class="panel-b" id="xcmd">${xCmd()}</div>`, '<span class="faint" style="font-size:12.5px">No browser download needed</span>')}`;
     return `${head(`Mine ${sym()}`, `Your GPU, every proof verified on-chain. ${opens}`, "", "Get started")}
       ${c.notice ? `<div class="panel panel-b mt" style="margin:-4px 0 16px;color:var(--warn);font-size:13px">${esc(c.notice)} Mining this deployment costs gas and earns no reward of value.</div>` : ""}
       <div class="mine-hero">
@@ -936,7 +980,7 @@ python -m proofminer.app         <span class="c"># same setup as the Windows app
           <div class="dl-meta"><span class="tag">Windows 10 / 11 · x64</span><span class="faint mono">v${REL.version} · ${REL.size}</span></div>
           <h2>ProofMint Miner</h2>
           <p>One file. No setup tools. Needs a GPU with 4 GB+ memory. Tested on an NVIDIA GTX 1660 SUPER; also runs on an RTX 3050 Laptop GPU (4 GB).</p>
-          <a class="btn primary lg block" href="${REL.zip}" download>Download for Windows <span class="arrow">↓</span></a>
+          <div id="xgate">${xGate()}</div>
           <div class="dl-links">${ext(REL.page, "Release notes")}${ext(REL.repo, "Source code")}${ext(REL.guide, "Full guide")}</div>
           <div class="sha"><span>SHA-256</span><code title="${REL.sha256}">${REL.sha256.slice(0, 12)}…${REL.sha256.slice(-8)}</code>${copyBtn(REL.sha256)}</div>
         </section>
@@ -1215,6 +1259,8 @@ python -m proofminer.app         <span class="c"># same setup as the Windows app
     }
   }
   document.addEventListener("click", (ev) => {
+    const xt = ev.target.closest("[data-xtask]");
+    if (xt) { xMark(xt.dataset.xtask); setTimeout(xRefresh, 400); return; }  // the link itself opens X
     const c = ev.target.closest("[data-copy]");
     if (c) {
       ev.preventDefault();
